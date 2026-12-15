@@ -1,0 +1,76 @@
+"""The Phase 2 migration, run with Flask-Migrate on a temporary SQLite file."""
+
+from pathlib import Path
+
+import flask_migrate
+import pytest
+from flask import Flask
+from flask_migrate import Migrate
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import IntegrityError
+
+import app.models  # noqa: F401  (registers the tables on db.metadata)
+from app import db
+
+MIGRATIONS = str(Path(__file__).resolve().parents[1] / "migrations")
+
+
+@pytest.fixture
+def migrated_app(tmp_path):
+    # A bare app: create_app() would also set up sockets, and the testing config calls
+    # create_all(), which the migration must do itself.
+    app = Flask(__name__)
+    app.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{(tmp_path / 'tapfire.db').as_posix()}"
+    db.init_app(app)
+    Migrate(app, db, directory=MIGRATIONS, render_as_batch=True)
+    with app.app_context():
+        flask_migrate.upgrade(directory=MIGRATIONS)
+        yield app
+        db.session.remove()
+        db.engine.dispose()  # Windows cannot delete an open file
+
+
+def test_upgrade_creates_the_phase_2_tables(migrated_app):
+    insp = inspect(db.engine)
+    assert set(insp.get_table_names()) == {"alembic_version", "users", "quizzes", "questions"}
+    assert {c["name"] for c in insp.get_columns("users")} == {
+        "id", "username", "email", "password_hash", "xp", "level", "daily_streak",
+        "last_played_on", "created_at",
+    }  # fmt: skip
+    assert {c["name"] for c in insp.get_columns("quizzes")} == {
+        "id", "owner_id", "title", "description", "category", "is_public", "created_at",
+        "updated_at",
+    }  # fmt: skip
+    assert {c["name"] for c in insp.get_columns("questions")} == {
+        "id", "quiz_id", "position", "type", "text", "options", "correct", "time_limit",
+        "points", "image_url",
+    }  # fmt: skip
+    fks = {t: insp.get_foreign_keys(t)[0] for t in ("quizzes", "questions")}
+    assert fks["quizzes"]["referred_table"] == "users"
+    assert fks["questions"]["referred_table"] == "quizzes"
+    assert all(fk["options"].get("ondelete") == "CASCADE" for fk in fks.values())
+
+
+def test_upgrade_creates_the_lower_username_unique_index(migrated_app):
+    sql = db.session.scalar(
+        text("SELECT sql FROM sqlite_master WHERE name = 'uq_users_username_lower'")
+    )
+    assert sql is not None and "UNIQUE" in sql and "lower(username)" in sql
+    insert = text(
+        "INSERT INTO users (username, email, password_hash, xp, level, daily_streak, created_at)"
+        " VALUES (:u, :e, 'x', 0, 1, 0, '2026-01-01 00:00:00')"
+    )
+    db.session.execute(insert, {"u": "Bob", "e": "bob@example.com"})
+    with pytest.raises(IntegrityError):
+        db.session.execute(insert, {"u": "bOB", "e": "bob2@example.com"})
+
+
+def test_models_match_the_migration(migrated_app):
+    # Same as `flask db check`: autogenerate finds nothing to add or change.
+    with pytest.warns(UserWarning, match="expression-based index"):
+        flask_migrate.check(directory=MIGRATIONS)
+
+
+def test_downgrade_drops_the_tables(migrated_app):
+    flask_migrate.downgrade(directory=MIGRATIONS, revision="base")
+    assert set(inspect(db.engine).get_table_names()) == {"alembic_version"}
