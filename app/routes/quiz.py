@@ -5,7 +5,7 @@ from flask_login import current_user
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from .. import db, login_manager
+from .. import db, limiter, login_manager
 from ..i18n import t
 from ..models import Quiz
 from ..services.quiz_rules import editor_config, validate_quiz
@@ -15,12 +15,8 @@ bp = Blueprint("quiz", __name__)
 
 @bp.before_request
 def _require_login():
-    if current_user.is_authenticated:
-        return None
-    # The editor's fetch() must not follow a redirect to the login page.
-    if request.is_json:
-        return jsonify(ok=False, errors=[{"path": "", "code": "login_required"}]), 401
-    return login_manager.unauthorized()
+    if not current_user.is_authenticated:
+        return login_manager.unauthorized()
 
 
 def own_quiz(id):
@@ -68,11 +64,13 @@ def edit(id):
 
 
 @bp.post("/quizzes")
+@limiter.limit("60 per minute")
 def create():
     return save(Quiz(owner_id=current_user.id), 201)
 
 
 @bp.post("/quizzes/<int:id>")
+@limiter.limit("60 per minute")
 def update(id):
     return save(own_quiz(id), 200)
 

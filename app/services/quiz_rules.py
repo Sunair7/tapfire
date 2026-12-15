@@ -91,6 +91,7 @@ def validate_quiz(data, existing_ids=()):
         return None, errors
     if not _within(questions, "questions"):
         err("questions", "questions_count")
+        return None, errors
 
     seen_ids = set()
     for n, q in enumerate(questions):
