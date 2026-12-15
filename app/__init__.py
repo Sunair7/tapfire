@@ -14,6 +14,9 @@ socketio = SocketIO()
 csrf = CSRFProtect()
 limiter = Limiter(get_remote_address)
 
+# Registered at import, before init_app, so every app created later gets the handlers.
+from . import sockets  # noqa: E402, F401
+
 ERROR_KEYS = {
     400: "error.server_page",
     403: "error.forbidden_page",
@@ -42,8 +45,6 @@ def create_app(env=None):
     from .routes.game import bp as game_bp
 
     app.register_blueprint(game_bp)
-
-    from . import sockets  # noqa: F401  (registers the Socket.IO handlers)
 
     _register_error_pages(app)
     return app
