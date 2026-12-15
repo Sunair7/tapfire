@@ -4,6 +4,8 @@ Game rules live in services/game_state.py. This module checks who is talking,
 calls it, and broadcasts the results. The server owns the question timer.
 """
 
+import logging
+import re
 import time
 from functools import wraps
 
@@ -14,6 +16,9 @@ from . import socketio
 from .services import game_state as gs
 from .services import rate_limit as rl
 from .services.game_state import GameError
+
+log = logging.getLogger(__name__)
+CODE_RE = re.compile(r"[0-9]{6}")
 
 
 def now():
@@ -29,18 +34,38 @@ def host_room(code):
 
 
 def guarded(handler):
-    """Rate-limit per socket, ignore non-dict payloads, turn GameError into an error ack."""
+    """Rate-limit per socket, reject non-dict payloads, turn errors into error acks."""
 
     @wraps(handler)
     def wrapper(data=None, *_extra):
         if not rl.hit(rl.EVENT_PER_SOCKET, "event", request.sid):
             return {"ok": False, "error": "rate_limited"}
+        if not isinstance(data, dict):
+            return {"ok": False, "error": "invalid"}
         try:
-            return handler(data if isinstance(data, dict) else {})
+            return handler(data)
         except GameError as e:
             return {"ok": False, "error": e.code}
+        except Exception:
+            log.exception("socket handler %s failed", handler.__name__)
+            return {"ok": False, "error": "invalid"}
 
     return wrapper
+
+
+def _lookup(code):
+    """Find a live game by code. Misses count toward the per-IP limit, so codes can't be
+    discovered by guessing through join, rejoin or host_join."""
+    if not isinstance(code, str) or not CODE_RE.fullmatch(code):
+        raise GameError("invalid")
+    ip = request.remote_addr
+    if not rl.allowed(rl.FAILED_CODE_PER_IP, "badcode", ip):
+        raise GameError("rate_limited")
+    game = gs.get_game(code)
+    if game is None:
+        rl.hit(rl.FAILED_CODE_PER_IP, "badcode", ip)
+        raise GameError("game_not_found")
+    return game
 
 
 def _host_game():
@@ -87,16 +112,31 @@ def _close(code, round_):
     return results
 
 
-def _close_if_everyone_answered(game):
+def _roster_changed(game):
+    """Someone joined, left, came back or was kicked: refresh the lobby and the answer count,
+    and close the question if everyone still here has answered."""
+    socketio.emit("lobby_update", game.lobby_payload(), to=room(game.code))
     round_, done = game.everyone_answered()
+    if game.status == gs.QUESTION:
+        socketio.emit("answer_count", game.answer_count_payload(), to=host_room(game.code))
     if done:
         socketio.start_background_task(_close, game.code, round_)
+
+
+def _release(sid):
+    """Detach a socket from whatever it was bound to (a player goes offline)."""
+    ref = gs.unbind_sid(sid)
+    if not ref or ref[1] == gs.HOST:
+        return
+    game = gs.get_game(ref[0])
+    if game and game.disconnect(ref[1], sid):
+        _roster_changed(game)
 
 
 def _enter(game, player):
     gs.bind_sid(request.sid, game.code, player.pid)
     join_room(room(game.code))
-    socketio.emit("lobby_update", game.lobby_payload(), to=room(game.code))
+    _roster_changed(game)
     return {
         "ok": True,
         "player_id": player.pid,
@@ -112,11 +152,10 @@ def _enter(game, player):
 @socketio.on("host_join")
 @guarded
 def host_join(data):
-    game = gs.get_game(data.get("code"))
-    if game is None:
-        raise GameError("game_not_found")
+    game = _lookup(data.get("code"))
     if not gs.is_host(game, session.get("host_tokens")):
         raise GameError("not_host")
+    _release(request.sid)
     gs.bind_sid(request.sid, game.code, gs.HOST)
     join_room(room(game.code))
     join_room(host_room(game.code))
@@ -165,13 +204,14 @@ def end(_data):
 @guarded
 def kick(data):
     game = _host_game()
-    sid = game.kick(data.get("player_id"))
+    if not isinstance(data.get("player_id"), str):
+        raise GameError("invalid")
+    sid = game.kick(data["player_id"])
     if sid:
         gs.unbind_sid(sid)
         socketio.emit("kicked", {}, to=sid)
         disconnect(sid=sid)
-    socketio.emit("lobby_update", game.lobby_payload(), to=room(game.code))
-    _close_if_everyone_answered(game)
+    _roster_changed(game)
     return {"ok": True}
 
 
@@ -185,13 +225,7 @@ def join(data):
         raise GameError("rate_limited")
     if gs.lookup_sid(request.sid):
         raise GameError("invalid")  # this socket is already in a game
-    ip = request.remote_addr
-    if not rl.allowed(rl.FAILED_CODE_PER_IP, "badcode", ip):
-        raise GameError("rate_limited")
-    game = gs.get_game(data.get("code"))
-    if game is None:
-        rl.hit(rl.FAILED_CODE_PER_IP, "badcode", ip)
-        raise GameError("game_not_found")
+    game = _lookup(data.get("code"))
     player = game.add_player(data.get("nickname"), request.sid, now())
     return _enter(game, player)
 
@@ -201,12 +235,13 @@ def join(data):
 def rejoin(data):
     if not rl.hit(rl.JOIN_PER_SOCKET, "join", request.sid):
         raise GameError("rate_limited")
-    game = gs.get_game(data.get("code"))
-    if game is None:
-        raise GameError("game_not_found")
+    game = _lookup(data.get("code"))
+    _release(request.sid)
     player, old_sid = game.rejoin(data.get("token"), request.sid, now())
     if old_sid and old_sid != request.sid:
-        gs.unbind_sid(old_sid)  # an older tab or dropped socket loses this player
+        # Only one live socket per player: close the older tab or half-dead connection.
+        gs.unbind_sid(old_sid)
+        disconnect(sid=old_sid)
     return _enter(game, player)
 
 
@@ -214,7 +249,10 @@ def rejoin(data):
 @guarded
 def answer(data):
     game, pid = _player_game()
-    round_, everyone = game.submit_answer(pid, data.get("q"), data.get("choice"), now())
+    q, choice = data.get("q"), data.get("choice")
+    if type(q) is not int or type(choice) is not int:
+        raise GameError("invalid")
+    round_, everyone = game.submit_answer(pid, q, choice, now())
     socketio.emit("answer_count", game.answer_count_payload(), to=host_room(game.code))
     if everyone:
         # In a background task so this player's ack goes out before the results.
@@ -224,10 +262,4 @@ def answer(data):
 
 @socketio.on("disconnect")
 def on_disconnect(_reason=None):
-    ref = gs.unbind_sid(request.sid)
-    if not ref or ref[1] == gs.HOST:
-        return
-    game = gs.get_game(ref[0])
-    if game and game.disconnect(ref[1], request.sid):
-        socketio.emit("lobby_update", game.lobby_payload(), to=room(game.code))
-        _close_if_everyone_answered(game)
+    _release(request.sid)
