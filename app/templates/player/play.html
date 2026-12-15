@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, shape_row, svg_templates, answer_template with context %}
+{% block title %}{{ t('player.page_title') }}{% endblock %}
+{% block body_class %}page-player{% endblock %}
+{% block content %}
+<div id="player-app" class="player" data-prefill-code="{{ prefill_code }}">
+  <header class="p-header">
+    <a class="p-header__home" href="/"><img src="{{ url_for('static', filename='img/logo.svg') }}" alt="{{ t('app.name') }}" width="104" height="28"></a>
+    <span id="p-me" class="p-header__me" hidden></span>
+    <button id="p-mute" class="icon-btn mute-btn" type="button" aria-pressed="false" aria-label="{{ t('common.mute') }}">{{ icon('volume', 'icon icon--on') }}{{ icon('volume-x', 'icon icon--off') }}</button>
+  </header>
+
+  <main class="p-stage">
+    <section id="v-join" class="p-view p-join" aria-labelledby="join-title">
+      <h1 id="join-title" class="p-title" tabindex="-1">{{ t('player.join_heading') }}</h1>
+      <p class="p-lead">{{ t('player.join_hint') }}</p>
+      <form id="join-form" class="stack" novalidate>
+        <div class="field">
+          <label class="label" for="join-code">{{ t('player.code_label') }}</label>
+          <input id="join-code" class="input input--code" name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required value="{{ prefill_code }}" aria-describedby="join-error">
+        </div>
+        <div class="field">
+          <label class="label" for="join-nick">{{ t('player.nickname_label') }}</label>
+          <input id="join-nick" class="input" name="nickname" type="text" minlength="2" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="go" required aria-describedby="join-nick-hint join-error">
+          <p id="join-nick-hint" class="hint">{{ t('player.nickname_hint') }}</p>
+        </div>
+        <p id="join-error" class="form-error" role="alert"></p>
+        <button id="join-submit" class="btn btn--primary btn--xl btn--block" type="submit">{{ t('player.join_button') }}</button>
+      </form>
+    </section>
+
+    <section id="v-lobby" class="p-view p-center" aria-labelledby="lobby-title" hidden>
+      {{ shape_row('shape-row--wave') }}
+      <h1 id="lobby-title" class="p-title" tabindex="-1"></h1>
+      <p class="p-lead">{{ t('player.lobby_hint') }}</p>
+      <p id="lobby-count" class="pill" hidden>{{ icon('users') }}<span></span></p>
+    </section>
+
+    <section id="v-msg" class="p-view p-center" aria-labelledby="msg-title" hidden>
+      <span id="msg-icon" class="badge-icon" aria-hidden="true"></span>
+      <h1 id="msg-title" class="p-title" tabindex="-1"></h1>
+      <p id="msg-text" class="p-lead"></p>
+      <a id="msg-link" class="btn btn--secondary btn--xl" href="/" hidden>{{ t('common.home') }}</a>
+    </section>
+
+    <section id="v-question" class="p-view p-question" aria-labelledby="q-text" hidden>
+      <div class="p-q__meta">
+        <span id="q-progress" class="p-q__progress"></span>
+        <span id="q-points" class="p-q__points"></span>
+      </div>
+      <div id="q-timer" class="timer" aria-hidden="true"><span class="timer__fill"></span></div>
+      <h1 id="q-text" class="p-q__text" tabindex="-1"></h1>
+      <div id="q-answers" class="p-answers" role="group" aria-labelledby="q-text"></div>
+    </section>
+
+    <section id="v-locked" class="p-view p-center" aria-labelledby="locked-title" hidden>
+      <span id="locked-tile" class="locked-tile" aria-hidden="true"></span>
+      <h1 id="locked-title" class="p-title" tabindex="-1">{{ t('player.locked_heading') }}</h1>
+      <p class="p-lead">{{ t('player.locked_hint') }}</p>
+      <p id="locked-error" class="form-error" role="alert"></p>
+      <button id="locked-retry" class="btn btn--secondary btn--xl" type="button" hidden>{{ t('player.try_again') }}</button>
+    </section>
+
+    <section id="v-result" class="p-view p-result" aria-labelledby="result-title" hidden>
+      <span id="result-icon" class="p-result__badge" aria-hidden="true"></span>
+      <h1 id="result-title" class="p-result__title" tabindex="-1"></h1>
+      <p id="result-points" class="p-result__points"></p>
+      <div class="p-result__stats">
+        <span id="result-score" class="stat-pill"></span>
+        <span id="result-rank" class="stat-pill"></span>
+      </div>
+    </section>
+
+    <section id="v-final" class="p-view p-center" aria-labelledby="final-title" hidden>
+      <span id="final-icon" class="badge-icon" aria-hidden="true"></span>
+      <h1 id="final-title" class="p-title" tabindex="-1"></h1>
+      <p id="final-rank" class="p-lead"></p>
+      <p id="final-score" class="final-score"></p>
+      <a class="btn btn--primary btn--xl" href="/play">{{ t('player.play_again') }}</a>
+    </section>
+  </main>
+
+  <p id="p-live" class="sr-only" aria-live="polite"></p>
+</div>
+{{ svg_templates() }}
+{{ answer_template() }}
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/socket.io-client@4.8.4/dist/socket.io.min.js" integrity="sha384-fBrXvbDtHoeKWJ/hcA6M+YGueiDW+h45I7V6F2kD1S8bOkrF9rZYPLVkCR6BLR/1" crossorigin="anonymous"></script>
+<script type="module" src="{{ url_for('static', filename='js/player.js') }}"></script>
+{% endblock %}
