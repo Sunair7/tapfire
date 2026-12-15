@@ -2,6 +2,7 @@
 {% from "_macros.html" import icon, shape_row, svg_templates, option_template with context %}
 {% block title %}{{ t('host.page_title', code=code) }}{% endblock %}
 {% block body_class %}page-host{% endblock %}
+{% block header %}{% endblock %}
 {% block content %}
 <main id="host-app" class="host" data-code="{{ code }}" data-join-url="{{ join_url }}" data-total="{{ total_questions }}" data-max="{{ max_players }}">
   <header class="h-top">

@@ -1,0 +1,19 @@
+{% from "_macros.html" import icon with context %}
+<header class="site-header">
+  <div class="site-header__inner">
+    <a class="site-header__logo" href="/"><img src="{{ url_for('static', filename='img/logo.svg') }}" alt="{{ t('app.name') }}" width="104" height="28"></a>
+    <nav class="site-nav" aria-label="{{ t('nav.label') }}">
+      {% if current_user.is_authenticated %}
+      <a class="nav-link" href="/quizzes"{% if request.path.startswith('/quizzes') %} aria-current="page"{% endif %}>{{ icon('grid') }}<span class="nav-text">{{ t('nav.my_quizzes') }}</span></a>
+      <span class="site-nav__user">{{ icon('user') }}<span class="site-nav__name">{{ current_user.username }}</span></span>
+      <form class="site-nav__logout" action="/logout" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn--ghost btn--sm" type="submit">{{ icon('log-out') }}<span class="nav-text">{{ t('nav.logout') }}</span></button>
+      </form>
+      {% else %}
+      <a class="nav-link" href="/login"{% if request.path == '/login' %} aria-current="page"{% endif %}>{{ t('nav.login') }}</a>
+      <a class="btn btn--primary btn--sm" href="/signup"{% if request.path == '/signup' %} aria-current="page"{% endif %}>{{ t('nav.signup') }}</a>
+      {% endif %}
+    </nav>
+  </div>
+</header>

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0D0E17">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>{% block title %}{{ t('app.name') }}{% endblock %}</title>
   <meta name="description" content="{{ t('app.description') }}">
   <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
@@ -13,10 +14,27 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@800&family=Figtree:wght@400;600;700&display=swap">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
   <script id="i18n-strings" type="application/json">{{ i18n_strings|tojson }}</script>
+  {# Shared helpers; also wires flash dismiss and password toggles on every page. #}
+  <script type="module" src="{{ url_for('static', filename='js/common.js') }}"></script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
   {% from "_macros.html" import icon with context %}
   <div id="conn-banner" class="conn-banner" role="status" aria-live="polite" hidden>{{ icon('wifi-off') }}<span data-text></span></div>
+  {% block header %}{% include "_header.html" %}{% endblock %}
+  {% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+  <div class="flashes" role="status">
+    {% for category, message in messages %}
+    {% set tone = category if category in ('success', 'info', 'error') else 'info' %}
+    <div class="flash flash--{{ tone }}">
+      {{ icon({'success': 'check', 'info': 'info', 'error': 'alert'}[tone], 'icon flash__icon') }}
+      <p class="flash__text">{{ message }}</p>
+      <button class="icon-btn flash__close" type="button" data-dismiss aria-label="{{ t('common.dismiss') }}">{{ icon('x') }}</button>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% endwith %}
   {% block content %}{% endblock %}
   {% block scripts %}{% endblock %}
 </body>

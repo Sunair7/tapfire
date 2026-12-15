@@ -5,7 +5,6 @@
 {% block content %}
 <main class="home">
   <header class="home__hero">
-    <img class="home__logo" src="{{ url_for('static', filename='img/logo.svg') }}" alt="{{ t('app.name') }}" width="238" height="64">
     <h1 class="home__title">{{ t('home.headline') }}</h1>
     <p class="home__lead">{{ t('home.lead') }}</p>
     {{ shape_row('shape-row--hero') }}
@@ -29,6 +28,11 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="btn btn--secondary btn--xl btn--block" type="submit">{{ icon('play') }}<span>{{ t('home.host_button') }}</span></button>
       </form>
+      {% if current_user.is_authenticated %}
+      <a class="btn btn--ghost btn--xl btn--block" href="/quizzes">{{ icon('grid') }}<span>{{ t('home.own_quizzes') }}</span></a>
+      {% else %}
+      <p class="home-card__more">{{ t('home.own_prompt') }} <a href="/signup">{{ t('home.own_signup') }}</a> <span aria-hidden="true">·</span> <a href="/login">{{ t('home.own_login') }}</a></p>
+      {% endif %}
     </section>
   </div>
 </main>

@@ -1,4 +1,4 @@
-// Shared helpers for the host and player pages.
+// Shared helpers for every page (game screens, dashboard, editor).
 import { zzfx, ZZFX } from './vendor/zzfx.js';
 
 // ---- i18n -----------------------------------------------------------------
@@ -56,6 +56,36 @@ export function countdown(remainingMs, onFrame) {
   step();
   return () => cancelAnimationFrame(raf);
 }
+
+// <form method="dialog"> sets returnValue from the clicked button.
+export function confirmDialog(dialog) {
+  return new Promise((resolve) => {
+    dialog.returnValue = '';
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), { once: true });
+    dialog.showModal();
+  });
+}
+
+// Site-wide behaviour (base.html loads this module on every page):
+// flash dismiss buttons and show/hide password toggles.
+document.addEventListener('click', (e) => {
+  const dismiss = e.target.closest?.('[data-dismiss]');
+  if (dismiss) {
+    const box = dismiss.closest('.flashes');
+    const next = dismiss.closest('.flash').nextElementSibling ?? dismiss.closest('.flash').previousElementSibling;
+    dismiss.closest('.flash').remove();
+    if (next) next.querySelector('[data-dismiss]').focus();
+    else box.remove();
+    return;
+  }
+  const toggle = e.target.closest?.('[data-password-toggle]');
+  if (toggle) {
+    const input = $(toggle.getAttribute('aria-controls'));
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    toggle.setAttribute('aria-pressed', String(show));
+  }
+});
 
 // ---- storage --------------------------------------------------------------
 export const store = {
