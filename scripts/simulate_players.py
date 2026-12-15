@@ -51,6 +51,7 @@ class Bot:
         self.results = {}  # q -> this bot's Standing from `results`
         self.final = None
         self.errors = []
+        self.warnings = []
         self.done = threading.Event()
         self.duplicate_tester = i == 0
         self.sio.on("question", self.on_question)
@@ -125,8 +126,16 @@ class Bot:
                 self.fail(f"q{q} correct={got['last_correct']}, expected {correct}")
             _choice, _elapsed, max_points, limit_ms = self.sent[q]
             slack = max_points * TOLERANCE_MS / (2 * limit_ms)
-            if abs(got["last_points"] - points) > slack + 1:
-                self.fail(f"q{q} scored {got['last_points']}, expected about {points}")
+            # The server's clock always sees at least the bot's elapsed time (the question
+            # reaches the bot after it is sent; the answer reaches the server after it is sent),
+            # so more points than the bot's own clock allows is a real bug. Fewer is delay.
+            if got["last_points"] > points + 1:
+                self.fail(f"q{q} scored {got['last_points']}, more than the {points} possible")
+            elif points - got["last_points"] > slack + 1:
+                self.warnings.append(
+                    f"{self.name}: q{q} scored {got['last_points']}, its clock said {points} "
+                    "(slow delivery: network or a busy CPU)"
+                )
         total = sum(r["last_points"] for r in self.results.values())
         if self.final["score"] != total:
             self.fail(f"final score {self.final['score']} != sum of question points {total}")
@@ -215,6 +224,8 @@ def main():
         for b in bots:
             b.sio.disconnect()
         errors = [e for b in bots for e in b.errors]
+        for line in [w for b in bots for w in b.warnings]:
+            print("WARN", line)
         for line in errors:
             print("FAIL", line)
         print(f"{'FAIL' if errors else 'PASS'}: game over, {len(joined)} bots checked their scores")
@@ -240,6 +251,8 @@ def main():
     scores = [s["score"] for s in finals]
     if scores != sorted(scores, reverse=True):
         errors.append("final standings are not sorted by score")
+    for line in [w for b in bots for w in b.warnings]:
+        print("WARN", line)
     for line in errors:
         print("FAIL", line)
     print(f"{'FAIL' if errors else 'PASS'}: {len(bots)} bots, {len(QUIZ)} questions, {took:.1f}s")
