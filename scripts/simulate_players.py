@@ -91,7 +91,8 @@ class Bot:
             question = QUIZ[q]
             correct = choice in question["correct"]
             limit_ms = question["time_limit"] * 1000
-            self.expected[q] = (points_for(question["points"], elapsed_ms, limit_ms, correct), correct)
+            points = points_for(question["points"], elapsed_ms, limit_ms, correct)
+            self.expected[q] = (points, correct)
         if self.duplicate_tester:
             again = self.sio.call("answer", {"q": q, "choice": choice}, timeout=10)
             if again.get("ok") or again.get("error") not in ("duplicate", "not_open"):
@@ -151,7 +152,13 @@ def create_game(url):
 def run_host(url, code, cookie, bots):
     host = socketio.Client(reconnection=False)
     results = threading.Event()
-    host.on("results", lambda _p: results.set())
+    tally = {}
+
+    def on_results(payload):
+        tally.update(payload)
+        results.set()
+
+    host.on("results", on_results)
     host.connect(url, headers={"Cookie": cookie}, transports=["websocket"], wait_timeout=10)
     ack = host.call("host_join", {"code": code}, timeout=10)
     if not ack.get("ok"):
@@ -162,11 +169,15 @@ def run_host(url, code, cookie, bots):
     action = "start"
     for q in range(len(QUIZ)):
         results.clear()
+        opened = time.monotonic()
         ack = host.call(action, {}, timeout=10)
         if not ack.get("ok"):
             raise RuntimeError(f"host {action} failed: {ack}")
         if not results.wait(QUIZ[q]["time_limit"] + 5):
             raise RuntimeError(f"no results for q{q}")
+        took = time.monotonic() - opened
+        answered = f"{tally['answered']}/{tally['eligible']}"
+        print(f"  q{q + 1}: {answered} answered, closed in {took:.1f}s")
         action = "next"
     host.call("next", {}, timeout=10)  # after the last question: game_over
     return host
@@ -207,8 +218,12 @@ def main():
         if not b.done.wait(10):
             b.fail("never received game_over")
         b.verify()
-        b.sio.disconnect()
-    host.disconnect()
+    took = time.monotonic() - started
+    leavers = [threading.Thread(target=c.disconnect) for c in [host] + [b.sio for b in bots]]
+    for t in leavers:
+        t.start()
+    for t in leavers:
+        t.join()
 
     errors = [e for b in bots for e in b.errors]
     if len(joined) != len(bots):
@@ -219,7 +234,6 @@ def main():
         errors.append("final standings are not sorted by score")
     for line in errors:
         print("FAIL", line)
-    took = time.monotonic() - started
     print(f"{'FAIL' if errors else 'PASS'}: {len(bots)} bots, {len(QUIZ)} questions, {took:.1f}s")
     for s in finals[:3]:
         print(f"  #{s['rank']} {s['nickname']}: {s['score']}")
