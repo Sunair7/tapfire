@@ -2,7 +2,7 @@
 
 A live quiz game for a room full of phones. The host puts a join code on the big screen, players join from their phones, answer timed questions, and a leaderboard updates after every round.
 
-**Status:** Phase 2 of 6. Live games, accounts, and a quiz editor: sign up, write your own quizzes, host them. Game history, XP and polls come in later phases.
+**Status:** Phase 3 of 6. Live games, accounts, a quiz editor, and game history: every game you host while logged in is saved with a full report (standings, per-question answers, the hardest question, CSV export). XP, badges and polls come in later phases.
 
 Built with Flask, Flask-SocketIO, vanilla JavaScript and plain CSS. No front-end framework, no build step.
 
@@ -49,11 +49,14 @@ To fill a game you host in the browser with bots for a demo:
 python scripts/simulate_players.py --code 123456 --bots 30
 ```
 
+This works with any quiz, including your own: the bots learn each answer when it is revealed and check their own points. `WARN` lines mean a question reached a bot late (a busy laptop or Wi-Fi); `FAIL` lines are real problems.
+
 ## How it works
 
 - The server owns the timer, the scoring and the correct answers. Phones never see the answer before the reveal.
 - Scoring: a correct answer earns between half and all of the question's points, depending on speed. A wrong answer earns 0.
 - Live game state is in memory, in one module (`app/services/game_state.py`), so the app runs as a single process.
+- When a game ends, its results are written to the database in one batch (after players see the final screen). The saved game keeps a copy of the quiz, so editing or deleting the quiz later never changes old reports. Only games hosted while logged in are saved.
 
 See [docs/CONTRACT.md](docs/CONTRACT.md) for every event, payload and rule, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the diagrams.
 
