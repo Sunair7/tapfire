@@ -5,7 +5,9 @@ with N bots and verifies every score. Exits 1 on any mismatch.
 
     python scripts/simulate_players.py --bots 40
 
-Demo mode: bots join a game you host in the browser and answer at random.
+Demo mode: bots join a game you host in the browser (any quiz) and answer at
+random. They learn the right answer when it is revealed and check their own
+points, so the scores of your own quizzes are verified too.
 
     python scripts/simulate_players.py --code 123456 --bots 30
 """
@@ -25,8 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.data.demo_quiz import DEMO_QUIZ  # noqa: E402
 from app.services.scoring import points_for  # noqa: E402
 
-# shortcut: check mode knows the answers by reading the hard-coded demo quiz;
-# from Phase 2 it should create its own quiz through the API instead.
+# Check mode hosts the demo quiz, so bots can aim for the right answer 70% of the time.
 QUIZ = DEMO_QUIZ["questions"]
 ADJECTIVES = "Swift Lucky Brave Clever Sunny Cosmic Turbo Mellow Zippy Witty".split()
 ANIMALS = "Otter Falcon Panda Lynx Koala Gecko Moose Raven Tiger Yak".split()
@@ -45,7 +46,8 @@ class Bot:
         self.sio = socketio.Client(reconnection=False)
         self.player_id = None
         self.seen_at = {}  # q -> monotonic time the question arrived
-        self.expected = {}  # q -> points this bot should have earned
+        self.sent = {}  # q -> (choice, elapsed_ms, points, time_limit_ms) as this bot saw them
+        self.expected = {}  # q -> (points, correct), worked out when the answer is revealed
         self.results = {}  # q -> this bot's Standing from `results`
         self.final = None
         self.errors = []
@@ -87,12 +89,7 @@ class Bot:
         if not ack.get("ok"):
             self.fail(f"answer to q{q} rejected: {ack.get('error')}")
             return
-        if self.check:
-            question = QUIZ[q]
-            correct = choice in question["correct"]
-            limit_ms = question["time_limit"] * 1000
-            points = points_for(question["points"], elapsed_ms, limit_ms, correct)
-            self.expected[q] = (points, correct)
+        self.sent[q] = (choice, elapsed_ms, payload["points"], payload["time_limit_ms"])
         if self.duplicate_tester:
             again = self.sio.call("answer", {"q": q, "choice": choice}, timeout=10)
             if again.get("ok") or again.get("error") not in ("duplicate", "not_open"):
@@ -103,9 +100,14 @@ class Bot:
         if mine is None:
             self.fail(f"missing from results of q{payload['q']}")
             return
-        self.results[payload["q"]] = mine
-        if self.check and payload["correct"] != QUIZ[payload["q"]]["correct"]:
-            self.fail(f"results q{payload['q']} report the wrong correct answer")
+        q = payload["q"]
+        self.results[q] = mine
+        if self.check and payload["correct"] != QUIZ[q]["correct"]:
+            self.fail(f"results q{q} report the wrong correct answer")
+        if q in self.sent:
+            choice, elapsed_ms, points, limit_ms = self.sent[q]
+            correct = choice in payload["correct"]
+            self.expected[q] = (points_for(points, elapsed_ms, limit_ms, correct), correct)
 
     def on_game_over(self, payload):
         self.final = next((s for s in payload["standings"] if s["id"] == self.player_id), None)
@@ -121,8 +123,8 @@ class Bot:
                 continue
             if got["last_correct"] != correct:
                 self.fail(f"q{q} correct={got['last_correct']}, expected {correct}")
-            question = QUIZ[q]
-            slack = question["points"] * TOLERANCE_MS / (2 * question["time_limit"] * 1000)
+            _choice, _elapsed, max_points, limit_ms = self.sent[q]
+            slack = max_points * TOLERANCE_MS / (2 * limit_ms)
             if abs(got["last_points"] - points) > slack + 1:
                 self.fail(f"q{q} scored {got['last_points']}, expected about {points}")
         total = sum(r["last_points"] for r in self.results.values())
@@ -209,8 +211,14 @@ def main():
         print("Bots are answering. Drive the game from the host screen; Ctrl+C to stop.")
         for b in bots:
             b.done.wait()
-        print("Game over.")
-        return 0
+            b.verify()
+        for b in bots:
+            b.sio.disconnect()
+        errors = [e for b in bots for e in b.errors]
+        for line in errors:
+            print("FAIL", line)
+        print(f"{'FAIL' if errors else 'PASS'}: game over, {len(joined)} bots checked their scores")
+        return 1 if errors else 0
 
     started = time.monotonic()
     host = run_host(url, code, cookie, joined)
