@@ -1,0 +1,91 @@
+"""Pages: home, create a game, host screen, player screen."""
+
+import re
+import socket
+import time
+
+import segno
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from markupsafe import Markup
+
+from .. import limiter
+from ..data.demo_quiz import DEMO_QUIZ
+from ..services import game_state as gs
+
+bp = Blueprint("game", __name__)
+
+MAX_HOSTED = 5  # host tokens kept in the session cookie
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
+CODE_RE = re.compile(r"[0-9]{6}")
+
+
+def lan_ip():
+    """This machine's Wi-Fi/LAN address, so phones can reach the dev server. Sends no packet."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("10.255.255.255", 1))
+            return s.getsockname()[0]
+        except OSError:
+            return "127.0.0.1"
+
+
+def base_url():
+    """Public base URL for join links: PUBLIC_URL, else this request's host with localhost
+    swapped for the LAN IP (a phone cannot reach the laptop's localhost)."""
+    if current_app.config["PUBLIC_URL"]:
+        return current_app.config["PUBLIC_URL"]
+    if request.host.startswith(LOCAL_HOSTS):
+        return f"{request.scheme}://{lan_ip()}:{request.environ['SERVER_PORT']}"
+    return request.host_url.rstrip("/")
+
+
+@bp.get("/")
+def home():
+    return render_template("home.html")
+
+
+@bp.post("/host")
+@limiter.limit("10 per minute")
+def host_create():
+    game = gs.create_game(DEMO_QUIZ, current_app.config["MAX_PLAYERS"], time.monotonic())
+    hosted = dict(list(session.get("host_tokens", {}).items())[-(MAX_HOSTED - 1) :])
+    hosted[game.code] = game.host_token
+    session["host_tokens"] = hosted
+    return redirect(url_for("game.host_screen", code=game.code))
+
+
+@bp.get("/host/<code>")
+def host_screen(code):
+    game = gs.get_game(code)
+    if game is None:
+        abort(404)
+    if not gs.is_host(game, session.get("host_tokens")):
+        abort(403)
+    join_url = f"{base_url()}/play?code={code}"
+    qr = segno.make(join_url, error="m")
+    return render_template(
+        "host/game.html",
+        code=code,
+        join_url=join_url,
+        join_url_display=join_url.split("://", 1)[1].split("?", 1)[0],
+        # segno output is generated from our own URL, so it is safe markup.
+        qr_svg=Markup(qr.svg_inline(scale=8, border=2, dark="#0D0E17", light="#FFFFFF")),
+        quiz_title=game.quiz["title"],
+        total_questions=len(game.questions),
+        max_players=game.max_players,
+    )
+
+
+@bp.get("/play")
+def play():
+    code = request.args.get("code", "")
+    return render_template("player/play.html", prefill_code=code if CODE_RE.fullmatch(code) else "")
