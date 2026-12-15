@@ -1,0 +1,414 @@
+"""Live game state, kept in memory.
+
+Everything about running games lives here, so it can move to Redis later
+without touching sockets.py. This module has no Flask or Socket.IO imports:
+callers pass `now` (time.monotonic() seconds) and do all the emitting.
+Payload shapes follow docs/CONTRACT.md section 3.
+"""
+
+from __future__ import annotations
+
+import hmac
+import secrets
+import threading
+from dataclasses import dataclass, field
+
+from . import moderation
+from .scoring import points_for
+
+GRACE_MS = 500
+ENDED_TTL = 30 * 60
+IDLE_TTL = 2 * 60 * 60
+HOST = "host"
+
+LOBBY, QUESTION, RESULTS, ENDED = "lobby", "question", "results", "ended"
+
+
+class GameError(Exception):
+    """A rejected action. `code` is one of the contract's error codes."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass
+class Answer:
+    choice: int
+    correct: bool
+    time_ms: int
+    points: int
+
+
+@dataclass
+class Player:
+    pid: str
+    token: str
+    nickname: str
+    seq: int  # join order: the last tie-break
+    first_q: int  # first question this player may answer (late joiners start later)
+    sid: str | None = None
+    score: int = 0
+    answers: dict[int, Answer] = field(default_factory=dict)
+
+    @property
+    def connected(self):
+        return self.sid is not None
+
+    @property
+    def correct_ms(self):
+        return sum(a.time_ms for a in self.answers.values() if a.correct)
+
+
+class Game:
+    def __init__(self, code, quiz, max_players, now):
+        self.code = code
+        self.host_token = secrets.token_urlsafe(24)
+        self.quiz = quiz
+        self.questions = quiz["questions"]
+        self.max_players = max_players
+        self.status = LOBBY
+        self.q = -1
+        self.q_started = 0.0
+        self.deadline = 0.0
+        # Bumped on every open and close, so a timer from an earlier question does nothing.
+        self.round = 0
+        self.players: dict[str, Player] = {}
+        self.kicked_tokens: set[str] = set()
+        self.last_results = None
+        self.final = None
+        self.ended_at = None
+        self.touched = now
+        self.lock = threading.RLock()
+        self._seq = 0
+
+    # ---- players ----
+
+    def add_player(self, raw_nickname, sid, now):
+        name = moderation.normalize_nickname(raw_nickname)
+        if name is None:
+            raise GameError("nickname_invalid")
+        if moderation.is_blocked(name):
+            raise GameError("nickname_blocked")
+        with self.lock:
+            if self.status == ENDED:
+                raise GameError("game_over")
+            if len(self.players) >= self.max_players:
+                raise GameError("game_full")
+            if any(p.nickname.casefold() == name.casefold() for p in self.players.values()):
+                raise GameError("nickname_taken")
+            pid = secrets.token_hex(4)
+            while pid in self.players:
+                pid = secrets.token_hex(4)
+            self._seq += 1
+            first_q = 0 if self.status == LOBBY else self.q + 1
+            player = Player(pid, secrets.token_urlsafe(24), name, self._seq, first_q, sid)
+            self.players[pid] = player
+            self.touched = now
+            return player
+
+    def rejoin(self, token, sid, now):
+        """Attach a new socket to an existing player. Returns (player, previous sid)."""
+        if not isinstance(token, str) or not token:
+            raise GameError("token_invalid")
+        with self.lock:
+            if token in self.kicked_tokens:
+                raise GameError("token_invalid")
+            given = token.encode()
+            player = next(
+                (p for p in self.players.values() if hmac.compare_digest(p.token.encode(), given)),
+                None,
+            )
+            if player is None:
+                raise GameError("token_invalid")
+            old_sid, player.sid = player.sid, sid
+            self.touched = now
+            return player, old_sid
+
+    def disconnect(self, pid, sid):
+        """Mark a player offline. False if that socket was already replaced."""
+        with self.lock:
+            player = self.players.get(pid)
+            if player is None or player.sid != sid:
+                return False
+            player.sid = None
+            return True
+
+    def kick(self, pid):
+        """Remove a player for good. Returns their socket id (or None if offline)."""
+        with self.lock:
+            player = self.players.pop(pid, None) if isinstance(pid, str) else None
+            if player is None:
+                raise GameError("player_not_found")
+            self.kicked_tokens.add(player.token)
+            return player.sid
+
+    # ---- flow ----
+
+    def start(self, now):
+        """Host pressed Start. Returns the round of the opened question."""
+        with self.lock:
+            if self.status != LOBBY or not any(p.connected for p in self.players.values()):
+                raise GameError("bad_state")
+            return self._open_next(now)
+
+    def advance(self, now):
+        """Host pressed Next after results. Returns (QUESTION, round) or (ENDED, None)."""
+        with self.lock:
+            if self.status != RESULTS:
+                raise GameError("bad_state")
+            if self.q + 1 < len(self.questions):
+                return QUESTION, self._open_next(now)
+            self._end(now)
+            return ENDED, None
+
+    def end(self, now):
+        with self.lock:
+            if self.status == ENDED:
+                raise GameError("bad_state")
+            self._end(now)
+
+    def submit_answer(self, pid, q, choice, now):
+        """Record one answer. Returns (round, everyone_answered)."""
+        with self.lock:
+            player = self.players.get(pid)
+            if player is None:
+                raise GameError("not_joined")
+            if self.status != QUESTION or self.q < player.first_q:
+                raise GameError("not_open")
+            if type(q) is not int or q != self.q:
+                raise GameError("wrong_question")
+            question = self.questions[self.q]
+            if type(choice) is not int or not 0 <= choice < len(question["options"]):
+                raise GameError("invalid_choice")
+            if self.q in player.answers:
+                raise GameError("duplicate")
+            if now > self.deadline + GRACE_MS / 1000:
+                raise GameError("late")
+            limit_ms = question["time_limit"] * 1000
+            time_ms = min(int((now - self.q_started) * 1000), limit_ms)
+            correct = choice in question["correct"]
+            points = points_for(question["points"], time_ms, limit_ms, correct)
+            player.answers[self.q] = Answer(choice, correct, time_ms, points)
+            player.score += points
+            self.touched = now
+            return self.round, self._all_answered()
+
+    def everyone_answered(self):
+        """Returns (round, True) when the open question can close early."""
+        with self.lock:
+            return self.round, self.status == QUESTION and self._all_answered()
+
+    def close_question(self, round_, now):
+        """Close the open question and return ResultsPayload.
+
+        Returns None if it is already closed, or if `round_` is from an earlier
+        question. Pass round_=None to close whatever is open (host "reveal").
+        """
+        with self.lock:
+            if self.status != QUESTION or (round_ is not None and round_ != self.round):
+                return None
+            self.status = RESULTS
+            self.round += 1
+            self.touched = now
+            self.last_results = self._results_payload()
+            return self.last_results
+
+    def _open_next(self, now):
+        self.q += 1
+        self.status = QUESTION
+        self.round += 1
+        self.q_started = now
+        self.deadline = now + self.questions[self.q]["time_limit"]
+        self.touched = now
+        return self.round
+
+    def _end(self, now):
+        self.status = ENDED
+        self.round += 1
+        self.ended_at = now
+        self.touched = now
+        self.final = {"total": len(self.questions), "standings": self._standings()}
+
+    def _tally(self):
+        """(answered, eligible) for the open question. Offline players who answered still count."""
+        eligible = [
+            p
+            for p in self.players.values()
+            if p.first_q <= self.q and (p.connected or self.q in p.answers)
+        ]
+        answered = sum(self.q in p.answers for p in eligible)
+        return answered, len(eligible)
+
+    def _all_answered(self):
+        answered, eligible = self._tally()
+        return eligible > 0 and answered == eligible
+
+    # ---- payloads ----
+
+    def lobby_payload(self):
+        with self.lock:
+            players = sorted(self.players.values(), key=lambda p: p.seq)
+            return {
+                "players": [
+                    {"id": p.pid, "nickname": p.nickname, "connected": p.connected} for p in players
+                ],
+                "count": sum(p.connected for p in players),
+                "max": self.max_players,
+            }
+
+    def question_payload(self, now):
+        with self.lock:
+            question = self.questions[self.q]
+            return {
+                "q": self.q,
+                "total": len(self.questions),
+                "text": question["text"],
+                "options": list(question["options"]),
+                "time_limit_ms": question["time_limit"] * 1000,
+                "remaining_ms": max(0, int((self.deadline - now) * 1000)),
+                "points": question["points"],
+            }
+
+    def answer_count_payload(self):
+        with self.lock:
+            answered, eligible = self._tally()
+            return {"answered": answered, "eligible": eligible}
+
+    def standings(self):
+        with self.lock:
+            return self._standings()
+
+    def _standings(self):
+        ranked = sorted(self.players.values(), key=lambda p: (-p.score, p.correct_ms, p.seq))
+        rows, prev_key, rank = [], None, 0
+        for position, p in enumerate(ranked, 1):
+            key = (p.score, p.correct_ms)
+            if key != prev_key:
+                rank, prev_key = position, key
+            last = p.answers.get(self.q)
+            rows.append(
+                {
+                    "id": p.pid,
+                    "nickname": p.nickname,
+                    "score": p.score,
+                    "rank": rank,
+                    "last_points": last.points if last else 0,
+                    "last_correct": bool(last and last.correct),
+                    "answered_last": last is not None,
+                    "correct_count": sum(a.correct for a in p.answers.values()),
+                    "connected": p.connected,
+                }
+            )
+        return rows
+
+    def _results_payload(self):
+        question = self.questions[self.q]
+        counts = [0] * len(question["options"])
+        for p in self.players.values():
+            answer = p.answers.get(self.q)
+            if answer:
+                counts[answer.choice] += 1
+        answered, eligible = self._tally()
+        return {
+            "q": self.q,
+            "total": len(self.questions),
+            "is_last": self.q == len(self.questions) - 1,
+            "correct": list(question["correct"]),
+            "counts": counts,
+            "answered": answered,
+            "eligible": eligible,
+            "standings": self._standings(),
+        }
+
+    def host_state(self, now):
+        with self.lock:
+            open_ = self.status == QUESTION
+            return {
+                "status": self.status,
+                "code": self.code,
+                "q": self.q,
+                "total": len(self.questions),
+                "quiz_title": self.quiz["title"],
+                "lobby": self.lobby_payload(),
+                "question": self.question_payload(now) if open_ else None,
+                "answer_count": self.answer_count_payload() if open_ else None,
+                "results": self.last_results if self.status == RESULTS else None,
+                "final": self.final if self.status == ENDED else None,
+            }
+
+    def player_state(self, pid, now):
+        with self.lock:
+            player = self.players[pid]
+            open_ = self.status == QUESTION
+            answered = open_ and self.q in player.answers
+            can_answer = open_ and player.first_q <= self.q and not answered
+            return {
+                "status": self.status,
+                "q": self.q,
+                "total": len(self.questions),
+                "score": player.score,
+                "answered": answered,
+                "question": self.question_payload(now) if can_answer else None,
+                "results": self.last_results if self.status == RESULTS else None,
+                "final": self.final if self.status == ENDED else None,
+            }
+
+
+def is_host(game, hosted):
+    """True if the session's saved host tokens include this game's token."""
+    token = hosted.get(game.code) if isinstance(hosted, dict) else None
+    return isinstance(token, str) and hmac.compare_digest(token.encode(), game.host_token.encode())
+
+
+# ---- registry: live games and which socket belongs to whom ----
+
+_games: dict[str, Game] = {}
+_sids: dict[str, tuple[str, str]] = {}  # sid -> (code, player id or HOST)
+_lock = threading.Lock()
+
+
+def create_game(quiz, max_players, now):
+    with _lock:
+        _purge(now)
+        code = f"{secrets.randbelow(10**6):06d}"
+        while code in _games:
+            code = f"{secrets.randbelow(10**6):06d}"
+        game = Game(code, quiz, max_players, now)
+        _games[code] = game
+        return game
+
+
+def get_game(code):
+    return _games.get(code) if isinstance(code, str) else None
+
+
+def bind_sid(sid, code, who):
+    with _lock:
+        _sids[sid] = (code, who)
+
+
+def lookup_sid(sid):
+    return _sids.get(sid)
+
+
+def unbind_sid(sid):
+    with _lock:
+        return _sids.pop(sid, None)
+
+
+def reset():
+    """Drop every game. For tests."""
+    with _lock:
+        _games.clear()
+        _sids.clear()
+
+
+def _purge(now):
+    for code, game in list(_games.items()):
+        ended_long_ago = game.ended_at is not None and now - game.ended_at > ENDED_TTL
+        if ended_long_ago or now - game.touched > IDLE_TTL:
+            del _games[code]
+    for sid, (code, _who) in list(_sids.items()):
+        if code not in _games:
+            del _sids[sid]
