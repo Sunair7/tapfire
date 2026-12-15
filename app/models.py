@@ -1,0 +1,140 @@
+"""Database models: users and their quizzes (docs/CONTRACT.md section 8)."""
+
+from datetime import UTC, datetime
+
+from flask_login import UserMixin
+from sqlalchemy import func
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from . import db, login_manager
+
+QUESTION_FIELDS = ("text", "options", "correct", "time_limit", "points")
+
+
+def utcnow():
+    return datetime.now(UTC)
+
+
+class UTCDateTime(db.TypeDecorator):
+    """DateTime that always reads back timezone-aware in UTC (SQLite drops the zone)."""
+
+    impl = db.DateTime(timezone=True)
+    cache_ok = True
+
+    def process_result_value(self, value, dialect):
+        return value.replace(tzinfo=UTC) if value and value.tzinfo is None else value
+
+
+class User(UserMixin, db.Model):
+    __tablename__ = "users"
+
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(20), nullable=False)
+    email = db.Column(db.String(254), nullable=False, unique=True)
+    password_hash = db.Column(db.String(255), nullable=False)
+    xp = db.Column(db.Integer, nullable=False, default=0)
+    level = db.Column(db.Integer, nullable=False, default=1)
+    daily_streak = db.Column(db.Integer, nullable=False, default=0)
+    last_played_on = db.Column(db.Date)
+    created_at = db.Column(UTCDateTime, nullable=False, default=utcnow)
+
+    # The ORM deletes children itself: SQLite does not enforce ON DELETE CASCADE by default.
+    quizzes = db.relationship("Quiz", back_populates="owner", cascade="all, delete-orphan")
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password, method="scrypt")
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+
+# Usernames are unique ignoring case; the database enforces it.
+db.Index("uq_users_username_lower", func.lower(User.username), unique=True)
+
+
+@login_manager.user_loader
+def load_user(user_id):
+    return db.session.get(User, int(user_id))
+
+
+class Quiz(db.Model):
+    __tablename__ = "quizzes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    owner_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title = db.Column(db.String(80), nullable=False)
+    description = db.Column(db.String(300), nullable=False, default="")
+    category = db.Column(db.String(20), nullable=False, default="general")
+    is_public = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(UTCDateTime, nullable=False, default=utcnow)
+    updated_at = db.Column(UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow)
+
+    owner = db.relationship("User", back_populates="quizzes")
+    questions = db.relationship(
+        "Question",
+        back_populates="quiz",
+        order_by="Question.position",
+        cascade="all, delete-orphan",
+    )
+
+    @property
+    def question_count(self):
+        return len(self.questions)
+
+    def to_game_dict(self):
+        """Same shape as DEMO_QUIZ, for a live game."""
+        return {
+            "title": self.title,
+            "questions": [{f: getattr(q, f) for f in QUESTION_FIELDS} for q in self.questions],
+        }
+
+    def to_data(self):
+        """QuizData for the editor, with ids."""
+        return {
+            "id": self.id,
+            "title": self.title,
+            "description": self.description,
+            "category": self.category,
+            "questions": [
+                {"id": q.id, **{f: getattr(q, f) for f in QUESTION_FIELDS}} for q in self.questions
+            ],
+        }
+
+    def apply(self, clean):
+        """Save validate_quiz() output: questions with an id are updated in place, new ones
+        added, missing ones deleted (delete-orphan). Positions follow the list order."""
+        self.title = clean["title"]
+        self.description = clean["description"]
+        self.category = clean["category"]
+        by_id = {q.id: q for q in self.questions}
+        questions = []
+        for position, data in enumerate(clean["questions"]):
+            question = by_id.get(data["id"]) or Question()
+            question.position = position
+            for f in QUESTION_FIELDS:
+                setattr(question, f, data[f])
+            questions.append(question)
+        self.questions = questions
+        # Editing only questions leaves the quiz row unchanged, so onupdate would not fire.
+        self.updated_at = utcnow()
+
+
+class Question(db.Model):
+    __tablename__ = "questions"
+
+    id = db.Column(db.Integer, primary_key=True)
+    quiz_id = db.Column(
+        db.Integer, db.ForeignKey("quizzes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    position = db.Column(db.Integer, nullable=False)
+    type = db.Column(db.String(10), nullable=False, default="mc")
+    text = db.Column(db.String(200), nullable=False)
+    options = db.Column(db.JSON, nullable=False)
+    correct = db.Column(db.JSON)
+    time_limit = db.Column(db.Integer, nullable=False)
+    points = db.Column(db.Integer, nullable=False)
+    image_url = db.Column(db.String(500))
+
+    quiz = db.relationship("Quiz", back_populates="questions")
