@@ -1,7 +1,7 @@
 """Saved games: write a GameRecord, build reports, CSV and dashboard numbers
 (docs/CONTRACT.md section 9)."""
 
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 
 from .. import db
 from ..i18n import t
@@ -47,22 +47,29 @@ def save_game(record):
                 correct_count=p["correct_count"],
                 first_question=p["first_q"],
                 joined_at=p["joined_at"],
-                answers=[
-                    GameAnswer(
-                        question_index=a["q"],
-                        question_id=questions[a["q"]].get("id"),
-                        choice=a["choice"],
-                        correct=a["correct"],
-                        time_taken_ms=a["time_ms"],
-                        points_awarded=a["points"],
-                    )
-                    for a in p["answers"]
-                ],
             )
             for p in record["players"]
         ],
     )
     db.session.add(game)
+    db.session.flush()  # participant ids, for the answers below
+    # Up to 60 players x 50 questions: one bulk INSERT instead of 3,000 ORM inserts, so the
+    # host's ack is not held up.
+    rows = [
+        {
+            "participant_id": participant.id,
+            "question_index": a["q"],
+            "question_id": questions[a["q"]].get("id"),
+            "choice": a["choice"],
+            "correct": a["correct"],
+            "time_taken_ms": a["time_ms"],
+            "points_awarded": a["points"],
+        }
+        for participant, p in zip(game.participants, record["players"], strict=True)
+        for a in p["answers"]
+    ]
+    if rows:
+        db.session.execute(insert(GameAnswer), rows)
     db.session.commit()
     return game
 
