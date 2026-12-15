@@ -207,7 +207,7 @@ Phase 1 keeps everything in memory. Tables are created in the phase that first n
 | `user_badges` | id, user_id, badge_id, awarded_at, unique (user_id, badge_id) |
 | `reports` | id, quiz_id, reporter_id (nullable), reason, created_at, resolved |
 
-`category` values: General, Science, History, Geography, Sports, Entertainment, Tech, Math, Other.
+`category` holds a category id from the list in section 8 (default `general`).
 
 Live answers stay in memory and are written in one batch at `game_over`.
 
@@ -226,7 +226,7 @@ Live answers stay in memory and are written in one batch at `game_over`.
 | Model | Columns and helpers |
 |---|---|
 | `User` (`UserMixin`) | `id`, `username` (≤20, unique ignoring case), `email` (≤254, stored lowercase, unique), `password_hash`, `xp=0`, `level=1`, `daily_streak=0`, `last_played_on` (date, nullable), `created_at` (UTC). `set_password(pw)`, `check_password(pw)` with Werkzeug scrypt. `quizzes` relationship |
-| `Quiz` | `id`, `owner_id` → users (cascade delete), `title`, `description=""`, `category="General"`, `is_public=False`, `created_at`, `updated_at`. `questions` ordered by `position`, cascade delete-orphan. Property `question_count`. Method `to_game_dict()` returns the same shape as `DEMO_QUIZ`: `{"title", "questions": [{"text", "options", "correct", "time_limit", "points"}]}` |
+| `Quiz` | `id`, `owner_id` → users (cascade delete), `title`, `description=""`, `category="general"` (a category id, ≤20 chars), `is_public=False`, `created_at`, `updated_at`. `questions` ordered by `position`, cascade delete-orphan. Property `question_count`. Method `to_game_dict()` returns the same shape as `DEMO_QUIZ`: `{"title", "questions": [{"text", "options", "correct", "time_limit", "points"}]}` |
 | `Question` | `id`, `quiz_id` → quizzes (cascade delete), `position` (0-based), `type="mc"`, `text`, `options` (JSON list of str), `correct` (JSON list of int), `time_limit` (seconds), `points`, `image_url` (nullable, unused yet) |
 
 Phase 2 creates only these three tables, through one Flask-Migrate migration.
@@ -258,7 +258,7 @@ JSON requests send the CSRF token in the `X-CSRFToken` header. `base.html` expos
 {"path": "questions.2.options.1", "code": "option_length"}
 
 // editor_config
-{"categories": ["General", "Science", "History", "Geography", "Sports", "Entertainment", "Tech", "Math", "Other"],
+{"categories": ["general", "science", "history", "geography", "sports", "tech", "math", "video_games", "tv_movies", "music", "pop_culture", "books", "art", "food_drink", "nature", "current_events", "everyday_life", "language", "other"],
  "time_limits": [5, 10, 15, 20, 30, 45, 60, 90, 120], "points": [500, 1000, 2000],
  "limits": {"title": [3, 80], "description": [0, 300], "question": [1, 200], "option": [1, 80],
             "options": [2, 4], "questions": [1, 50]}}
@@ -273,7 +273,7 @@ JSON requests send the CSRF token in the `X-CSRFToken` header. `base.html` expos
 | `invalid` | Body or a field has the wrong type, or a question `id` is not one of this quiz's (`existing_ids`) |
 | `title_length` | `title` 3–80 chars |
 | `description_length` | `description` ≤300 |
-| `category_invalid` | not in the category list |
+| `category_invalid` | not one of the category ids in `editor_config.categories` |
 | `questions_count` | 1–50 questions |
 | `question_length` (`questions.N.text`) | 1–200 |
 | `options_count` (`questions.N.options`) | 2–4 options |
@@ -312,6 +312,24 @@ JSON requests send the CSRF token in the `X-CSRFToken` header. `base.html` expos
 | `flash.logged_out` | You're logged out. |
 | `flash.login_required` | Log in to continue. |
 | `flash.quiz_deleted` | Quiz deleted. |
-| `category.<Name>` | Display name for each category (same as the value in English) |
+| `category.general` | General |
+| `category.science` | Science |
+| `category.history` | History |
+| `category.geography` | Geography |
+| `category.sports` | Sports |
+| `category.tech` | Tech |
+| `category.math` | Math |
+| `category.video_games` | Video Games |
+| `category.tv_movies` | TV & Movies |
+| `category.music` | Music |
+| `category.pop_culture` | Pop Culture |
+| `category.books` | Books |
+| `category.art` | Art |
+| `category.food_drink` | Food & Drink |
+| `category.nature` | Nature & Animals |
+| `category.current_events` | Current Events |
+| `category.everyday_life` | Everyday Life |
+| `category.language` | Language |
+| `category.other` | Other |
 
 Flash categories: `success`, `info`, `error`. Messages arrive already translated.
