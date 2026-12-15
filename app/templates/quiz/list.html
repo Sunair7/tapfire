@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, shape_row with context %}
+{% block title %}{{ t('dash.page_title') }}{% endblock %}
+{% block body_class %}page-dash{% endblock %}
+{% block content %}
+<main class="page">
+  <div class="page__head">
+    <h1 class="page__title">{{ t('dash.heading') }}</h1>
+    {% if quizzes %}
+    <a class="btn btn--primary" href="/quizzes/new">{{ icon('plus') }}<span>{{ t('dash.new_quiz') }}</span></a>
+    {% endif %}
+  </div>
+
+  {% if quizzes %}
+  <ul class="quiz-grid">
+    {% for quiz in quizzes %}
+    <li class="card quiz-card">
+      <h2 class="quiz-card__title">{{ quiz.title }}</h2>
+      <p class="quiz-card__meta">
+        <span class="tag tag--sm">{{ t('category.' ~ quiz.category) }}</span>
+        <span>{{ t('dash.questions_one' if quiz.question_count == 1 else 'dash.questions_other', count=quiz.question_count) }}</span>
+        <time datetime="{{ quiz.updated_at.isoformat() }}" data-relative>{{ t('dash.edited', time=quiz.updated_at.strftime('%Y-%m-%d')) }}</time>
+      </p>
+      <div class="quiz-card__actions">
+        <form action="/quizzes/{{ quiz.id }}/host" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn--primary" type="submit" aria-label="{{ t('dash.host_label', title=quiz.title) }}">{{ icon('play') }}<span>{{ t('dash.host') }}</span></button>
+        </form>
+        <a class="btn btn--secondary" href="/quizzes/{{ quiz.id }}/edit" aria-label="{{ t('dash.edit_label', title=quiz.title) }}">{{ icon('pencil') }}<span>{{ t('dash.edit') }}</span></a>
+        <form class="quiz-card__delete" action="/quizzes/{{ quiz.id }}/delete" method="post" data-confirm-delete data-title="{{ quiz.title }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn--ghost btn--danger-text" type="submit" aria-label="{{ t('dash.delete_label', title=quiz.title) }}">{{ icon('trash') }}<span>{{ t('dash.delete') }}</span></button>
+        </form>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+
+  <dialog id="delete-dialog" class="modal" aria-labelledby="delete-title">
+    <form method="dialog">
+      <h2 id="delete-title" class="modal__title"></h2>
+      <p class="modal__text">{{ t('dash.delete_body') }}</p>
+      <div class="modal__actions">
+        <button class="btn btn--ghost" value="cancel" autofocus>{{ t('common.cancel') }}</button>
+        <button class="btn btn--danger" value="confirm">{{ icon('trash') }}<span>{{ t('dash.delete_confirm') }}</span></button>
+      </div>
+    </form>
+  </dialog>
+  {% else %}
+  <section class="card empty-state" aria-labelledby="empty-title">
+    {{ shape_row('shape-row--wave') }}
+    <h2 id="empty-title" class="empty-state__title">{{ t('dash.empty_heading') }}</h2>
+    <p class="empty-state__text">{{ t('dash.empty_text') }}</p>
+    <div class="empty-state__actions">
+      <a class="btn btn--primary btn--xl" href="/quizzes/new">{{ icon('plus') }}<span>{{ t('dash.empty_create') }}</span></a>
+      <form action="/host" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn--secondary btn--xl" type="submit">{{ icon('play') }}<span>{{ t('dash.empty_demo') }}</span></button>
+      </form>
+    </div>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}
+{% block scripts %}
+{% if quizzes %}<script type="module" src="{{ url_for('static', filename='js/dashboard.js') }}"></script>{% endif %}
+{% endblock %}
