@@ -246,7 +246,7 @@ Phase 2 creates only these three tables, through one Flask-Migrate migration.
 | `POST /quizzes/<id>/delete` | none | | Owner only. Flashes `flash.quiz_deleted`, redirects to `/quizzes` |
 | `POST /quizzes/<id>/host` | none | | Lead's `routes/game.py`. Owner only. Copies `quiz.to_game_dict()` into a new live game, redirects to `/host/<code>`. 10/min per IP |
 
-JSON requests send the CSRF token in the `X-CSRFToken` header. A JSON request from a logged-out user gets 401 `{"ok": false, "errors": [{"path": "", "code": "login_required"}]}` instead of a redirect. `base.html` exposes it as `<meta name="csrf-token" content="{{ csrf_token() }}">`.
+JSON requests send the CSRF token in the `X-CSRFToken` header. A JSON request from a logged-out user gets 401 `{"ok": false, "errors": [{"path": "", "code": "login_required"}]}` instead of a redirect, also when its CSRF token fails. A logged-in JSON request with a stale CSRF token gets 400 `{"ok": false, "errors": [{"path": "", "code": "csrf"}], "csrf_token": "<fresh>"}`; the editor retries once with it. JSON saves are limited to 60/min per IP. A logged-out POST to a login-only page redirects to `/login?next=/quizzes`, since POST-only URLs can't be reopened after login. `base.html` exposes it as `<meta name="csrf-token" content="{{ csrf_token() }}">`.
 
 ```jsonc
 // QuizData (editor <-> server). `quiz_data` in the template is this dict, with ids.
@@ -271,11 +271,12 @@ JSON requests send the CSRF token in the `X-CSRFToken` header. A JSON request fr
 | Code | Rule |
 |---|---|
 | `login_required` | (401 only) the user is no longer logged in |
+| `csrf` | (400, from the CSRF check) stale token; the response carries `csrf_token` |
 | `invalid` | Body or a field has the wrong type, or a question `id` is not one of this quiz's (`existing_ids`) |
 | `title_length` | `title` 3–80 chars |
 | `description_length` | `description` ≤300 |
 | `category_invalid` | not one of the category ids in `editor_config.categories` |
-| `questions_count` | 1–50 questions |
+| `questions_count` | 1–50 questions. When it fails, the questions themselves are not checked |
 | `question_length` (`questions.N.text`) | 1–200 |
 | `options_count` (`questions.N.options`) | 2–4 options |
 | `option_length` (`questions.N.options.M`) | 1–80 |
