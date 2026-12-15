@@ -77,3 +77,49 @@ def test_models_match_the_migration(migrated_app):
 def test_downgrade_drops_the_tables(migrated_app):
     flask_migrate.downgrade(directory=MIGRATIONS, revision="base")
     assert set(inspect(db.engine).get_table_names()) == {"alembic_version"}
+
+
+def test_upgrade_creates_the_game_history_tables(migrated_app):
+    insp = inspect(db.engine)
+    assert {c["name"] for c in insp.get_columns("game_sessions")} == {
+        "id", "quiz_id", "host_id", "join_code", "status", "title", "quiz_snapshot",
+        "question_count", "questions_played", "player_count", "started_at", "ended_at",
+    }  # fmt: skip
+    assert {c["name"] for c in insp.get_columns("participants")} == {
+        "id", "session_id", "user_id", "nickname", "score", "rank", "correct_count",
+        "first_question", "xp_earned", "joined_at",
+    }  # fmt: skip
+    assert {c["name"] for c in insp.get_columns("answers")} == {
+        "id", "participant_id", "question_index", "question_id", "choice", "correct",
+        "time_taken_ms", "points_awarded",
+    }  # fmt: skip
+    nullable = {
+        t: {c["name"] for c in insp.get_columns(t) if c["nullable"]}
+        for t in ("game_sessions", "participants", "answers")
+    }
+    assert nullable == {
+        "game_sessions": {"quiz_id"},
+        "participants": {"user_id"},
+        "answers": {"question_id", "choice"},
+    }
+    fks = {
+        (t, tuple(fk["constrained_columns"])): (fk["referred_table"], fk["options"].get("ondelete"))
+        for t in ("game_sessions", "participants", "answers")
+        for fk in insp.get_foreign_keys(t)
+    }
+    assert fks == {
+        ("game_sessions", ("host_id",)): ("users", "CASCADE"),
+        ("game_sessions", ("quiz_id",)): ("quizzes", "SET NULL"),
+        ("participants", ("session_id",)): ("game_sessions", "CASCADE"),
+        ("participants", ("user_id",)): ("users", "SET NULL"),
+        ("answers", ("participant_id",)): ("participants", "CASCADE"),
+    }  # question_id is deliberately not a foreign key
+
+
+def test_downgrade_one_step_drops_only_the_game_history_tables(migrated_app):
+    flask_migrate.downgrade(directory=MIGRATIONS, revision="-1")
+    assert set(inspect(db.engine).get_table_names()) == {
+        "alembic_version", "users", "quizzes", "questions",
+    }  # fmt: skip
+    flask_migrate.upgrade(directory=MIGRATIONS)
+    assert "answers" in inspect(db.engine).get_table_names()
