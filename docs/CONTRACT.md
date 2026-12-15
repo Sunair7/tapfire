@@ -67,10 +67,12 @@ The server identifies the sender by socket, never by an id in the payload. Host 
 |---|---|---|
 | `lobby_update` | `game:<code>` | `LobbyPayload` |
 | `question` | `game:<code>` | `QuestionPayload` |
-| `answer_count` | `host:<code>` | `{answered, eligible}` |
+| `answer_count` | `host:<code>` | `{answered, eligible}`. Sent after each answer, and whenever players join, leave, rejoin or are kicked during a question |
 | `results` | `game:<code>` | `ResultsPayload` |
 | `game_over` | `game:<code>` | `GameOverPayload` |
 | `kicked` | that player's socket | `{}`. The server then disconnects it; the token stops working |
+
+A successful `rejoin` disconnects any older socket of the same player (another tab, or a half-dead connection), so only one socket speaks for a player.
 
 ### Payload shapes
 
@@ -100,7 +102,7 @@ The server identifies the sender by socket, never by an id in the payload. Host 
 // HostState
 {"status": "lobby|question|results|ended", "code": "123456", "q": -1, "total": 5,
  "quiz_title": "Tech & Web Trivia", "lobby": LobbyPayload,
- "question": QuestionPayload|null,      // status == question
+ "question": QuestionPayload|null,      // status == question or results (lets a reconnecting host redraw the options)
  "answer_count": {"answered": 0, "eligible": 3}|null,  // status == question
  "results": ResultsPayload|null,        // status == results
  "final": GameOverPayload|null}         // status == ended
@@ -117,7 +119,7 @@ The server identifies the sender by socket, never by an id in the payload. Host 
 
 | Code | When |
 |---|---|
-| `invalid` | Malformed payload |
+| `invalid` | Malformed payload: not an object, `code` not 6 digits, `q` or `choice` not an integer, `player_id` not a string, or a socket that is already in a game sending `join` |
 | `rate_limited` | Too many events |
 | `game_not_found` | No live game with that code |
 | `game_full` | Lobby at `MAX_PLAYERS` |
@@ -149,13 +151,13 @@ The server identifies the sender by socket, never by an id in the payload. Host 
 | Rule | Value |
 |---|---|
 | Join code | 6 digits, string, unique among live games |
-| Nickname | Unicode NFKC, trimmed, inner whitespace collapsed, 2 to 16 chars of letters, digits, `_`, `-`, space. Unique per game ignoring case. Checked by better-profanity, also with digits, `_`, `-` and spaces removed |
+| Nickname | Unicode NFKC, trimmed, inner whitespace collapsed, 2 to 16 chars of letters, digits, `_`, `-`, space. No invisible filler characters. Unique per game ignoring case. Checked by better-profanity as typed, with digits, `_` and `-` removed, and with single letters separated by spaces joined up ("b a d"). Spaces between real words are kept, so "Ana L" is allowed |
 | Lobby size | `MAX_PLAYERS`, default 60 |
 | Scoring | Correct: `floor(points * (1 - t / (2 * T)) + 0.5)`, where `t` = server receive time minus question start, clamped to `[0, T]`, and `T` = time limit. Wrong or no answer: 0 |
 | Grace | Answers accepted until deadline + 500 ms. The question closes then, or as soon as every eligible connected player has answered, or when the host sends `reveal` |
 | Ranking | Score descending, then total ms of correct answers ascending, then join order. Equal score and ms share a rank |
 | Late join | Allowed until the game ends. A late player can answer from the next question on |
-| Rate limits | `join`: 5/min per socket. Failed code lookups: 20/min per IP. Any event: 5/s per socket. `POST /host`: 10/min per IP |
+| Rate limits | `join`: 5/min per socket. Failed code lookups through `join`, `rejoin` or `host_join`: 20/min per IP. Any event: 5/s per socket. `POST /host`: 10/min per IP |
 | Cleanup | A game is purged 30 min after it ends, or after 2 h without activity. Checked whenever a game is created |
 
 Answer option index to shape and colour, fixed everywhere: `0` triangle, `1` circle, `2` square, `3` diamond.
