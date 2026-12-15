@@ -30,9 +30,12 @@ def migrated_app(tmp_path):
         db.engine.dispose()  # Windows cannot delete an open file
 
 
-def test_upgrade_creates_the_phase_2_tables(migrated_app):
+def test_upgrade_creates_the_tables(migrated_app):
     insp = inspect(db.engine)
-    assert set(insp.get_table_names()) == {"alembic_version", "users", "quizzes", "questions"}
+    assert set(insp.get_table_names()) == {
+        "alembic_version", "users", "quizzes", "questions",
+        "game_sessions", "participants", "answers",
+    }  # fmt: skip
     assert {c["name"] for c in insp.get_columns("users")} == {
         "id", "username", "email", "password_hash", "xp", "level", "daily_streak",
         "last_played_on", "created_at",

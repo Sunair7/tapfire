@@ -1,4 +1,4 @@
-"""Database models: users and their quizzes (docs/CONTRACT.md section 8)."""
+"""Database models: users, quizzes (docs/CONTRACT.md section 8) and saved games (section 9)."""
 
 from datetime import UTC, datetime
 
@@ -40,6 +40,9 @@ class User(UserMixin, db.Model):
 
     # The ORM deletes children itself: SQLite does not enforce ON DELETE CASCADE by default.
     quizzes = db.relationship("Quiz", back_populates="owner", cascade="all, delete-orphan")
+    hosted_games = db.relationship(
+        "GameSession", back_populates="host", cascade="all, delete-orphan"
+    )
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password, method="scrypt")
@@ -78,16 +81,22 @@ class Quiz(db.Model):
         order_by="Question.position",
         cascade="all, delete-orphan",
     )
+    # No delete cascade: deleting a quiz keeps its games. The ORM sets their quiz_id to NULL
+    # itself, since SQLite does not enforce ON DELETE SET NULL by default.
+    games = db.relationship("GameSession", back_populates="quiz")
 
     @property
     def question_count(self):
         return len(self.questions)
 
     def to_game_dict(self):
-        """Same shape as DEMO_QUIZ, for a live game."""
+        """Same shape as DEMO_QUIZ, for a live game, plus each question's "id" (never sent to
+        clients; saved games keep it as answers.question_id)."""
         return {
             "title": self.title,
-            "questions": [{f: getattr(q, f) for f in QUESTION_FIELDS} for q in self.questions],
+            "questions": [
+                {"id": q.id, **{f: getattr(q, f) for f in QUESTION_FIELDS}} for q in self.questions
+            ],
         }
 
     def to_data(self):
@@ -97,9 +106,7 @@ class Quiz(db.Model):
             "title": self.title,
             "description": self.description,
             "category": self.category,
-            "questions": [
-                {"id": q.id, **{f: getattr(q, f) for f in QUESTION_FIELDS}} for q in self.questions
-            ],
+            "questions": self.to_game_dict()["questions"],
         }
 
     def apply(self, clean):
@@ -140,3 +147,84 @@ class Question(db.Model):
     image_url = db.Column(db.String(500))
 
     quiz = db.relationship("Quiz", back_populates="questions")
+
+
+class GameSession(db.Model):
+    """A finished game, saved from a GameRecord. Reports are computed from these rows."""
+
+    __tablename__ = "game_sessions"
+
+    id = db.Column(db.Integer, primary_key=True)
+    quiz_id = db.Column(
+        db.Integer, db.ForeignKey("quizzes.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    host_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    join_code = db.Column(db.String(6), nullable=False)
+    status = db.Column(db.String(10), nullable=False, default="ended")
+    title = db.Column(db.String(80), nullable=False)
+    # A full copy of the questions as played: later quiz edits never change a report.
+    quiz_snapshot = db.Column(db.JSON, nullable=False)
+    question_count = db.Column(db.Integer, nullable=False)
+    questions_played = db.Column(db.Integer, nullable=False)
+    player_count = db.Column(db.Integer, nullable=False)
+    started_at = db.Column(UTCDateTime, nullable=False)
+    ended_at = db.Column(UTCDateTime, nullable=False)
+
+    host = db.relationship("User", back_populates="hosted_games")
+    quiz = db.relationship("Quiz", back_populates="games")
+    participants = db.relationship(
+        "Participant",
+        back_populates="session",
+        order_by="(Participant.rank, Participant.id)",
+        cascade="all, delete-orphan",
+    )
+
+
+class Participant(db.Model):
+    __tablename__ = "participants"
+
+    id = db.Column(db.Integer, primary_key=True)
+    session_id = db.Column(
+        db.Integer,
+        db.ForeignKey("game_sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    nickname = db.Column(db.String(16), nullable=False)
+    score = db.Column(db.Integer, nullable=False)
+    rank = db.Column(db.Integer, nullable=False)
+    correct_count = db.Column(db.Integer, nullable=False)
+    first_question = db.Column(db.Integer, nullable=False)
+    xp_earned = db.Column(db.Integer, nullable=False, default=0)
+    joined_at = db.Column(UTCDateTime, nullable=False)
+
+    session = db.relationship("GameSession", back_populates="participants")
+    answers = db.relationship(
+        "GameAnswer",
+        back_populates="participant",
+        order_by="GameAnswer.question_index",
+        cascade="all, delete-orphan",
+    )
+
+
+class GameAnswer(db.Model):
+    __tablename__ = "answers"
+
+    id = db.Column(db.Integer, primary_key=True)
+    participant_id = db.Column(
+        db.Integer, db.ForeignKey("participants.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    question_index = db.Column(db.Integer, nullable=False)
+    # Not a foreign key: reports outlive quiz edits that delete the question.
+    question_id = db.Column(db.Integer)
+    choice = db.Column(db.JSON)
+    correct = db.Column(db.Boolean, nullable=False)
+    time_taken_ms = db.Column(db.Integer, nullable=False)
+    points_awarded = db.Column(db.Integer, nullable=False)
+
+    participant = db.relationship("Participant", back_populates="answers")
