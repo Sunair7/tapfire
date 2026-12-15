@@ -109,7 +109,7 @@ class Game:
 
     def rejoin(self, token, sid, now):
         """Attach a new socket to an existing player. Returns (player, previous sid)."""
-        if not isinstance(token, str) or not token:
+        if not isinstance(token, str) or not token or not token.isascii():
             raise GameError("token_invalid")
         with self.lock:
             if token in self.kicked_tokens:
@@ -331,7 +331,10 @@ class Game:
                 "total": len(self.questions),
                 "quiz_title": self.quiz["title"],
                 "lobby": self.lobby_payload(),
-                "question": self.question_payload(now) if open_ else None,
+                # Also during results, so a reconnecting host can redraw the options.
+                "question": self.question_payload(now)
+                if self.status in (QUESTION, RESULTS)
+                else None,
                 "answer_count": self.answer_count_payload() if open_ else None,
                 "results": self.last_results if self.status == RESULTS else None,
                 "final": self.final if self.status == ENDED else None,
@@ -356,8 +359,11 @@ class Game:
 
 
 def is_host(game, hosted):
-    """True if the session's saved host tokens include this game's token."""
-    token = hosted.get(game.code) if isinstance(hosted, dict) else None
+    """True if the session's saved [code, token] pairs include this game's token."""
+    pairs = hosted if isinstance(hosted, list) else []
+    token = next(
+        (p[1] for p in pairs if isinstance(p, list) and len(p) == 2 and p[0] == game.code), None
+    )
     return isinstance(token, str) and hmac.compare_digest(token.encode(), game.host_token.encode())
 
 

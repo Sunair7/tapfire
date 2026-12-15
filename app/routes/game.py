@@ -57,9 +57,10 @@ def home():
 @limiter.limit("10 per minute")
 def host_create():
     game = gs.create_game(DEMO_QUIZ, current_app.config["MAX_PLAYERS"], time.monotonic())
-    hosted = dict(list(session.get("host_tokens", {}).items())[-(MAX_HOSTED - 1) :])
-    hosted[game.code] = game.host_token
-    session["host_tokens"] = hosted
+    # A list of [code, token] pairs: session JSON sorts dict keys, so a dict loses the order.
+    hosted = session.get("host_tokens")
+    hosted = hosted[-(MAX_HOSTED - 1) :] if isinstance(hosted, list) else []
+    session["host_tokens"] = [*hosted, [game.code, game.host_token]]
     return redirect(url_for("game.host_screen", code=game.code))
 
 
