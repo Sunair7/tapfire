@@ -45,8 +45,8 @@
     <h2 id="summary-title" class="sr-only">{{ t('report.summary_heading') }}</h2>
     <dl class="stat-tiles">
       <div class="stat-tile"><dt class="stat-tile__label">{{ t('report.stat_players') }}</dt><dd class="stat-tile__value">{{ '{:,}'.format(s.players) }}</dd></div>
-      <div class="stat-tile"><dt class="stat-tile__label">{{ t('report.stat_avg_score') }}</dt><dd class="stat-tile__value">{{ '{:,}'.format(s.avg_score) }}</dd></div>
-      <div class="stat-tile"><dt class="stat-tile__label">{{ t('report.stat_accuracy') }}</dt><dd class="stat-tile__value">{{ t('report.percent', n=s.accuracy) }}</dd></div>
+      <div class="stat-tile"><dt class="stat-tile__label">{{ t('report.stat_avg_score') }}</dt><dd class="stat-tile__value">{{ '{:,}'.format(s.avg_score) if s.avg_score is not none else t('report.none') }}</dd></div>
+      <div class="stat-tile"><dt class="stat-tile__label">{{ t('report.stat_accuracy') }}</dt><dd class="stat-tile__value">{{ t('report.percent', n=s.accuracy) if s.accuracy is not none else t('report.none') }}</dd></div>
     </dl>
   </section>
 
@@ -76,7 +76,7 @@
             </th>
             <td class="num num--strong">{{ '{:,}'.format(p.score) }}</td>
             <td class="num">{{ t('report.correct_of', correct=p.correct_count, answered=p.answered) }}</td>
-            <td class="num">{{ t('report.percent', n=p.accuracy) }}</td>
+            <td class="num">{{ t('report.percent', n=p.accuracy) if p.accuracy is not none else t('report.none') }}</td>
             <td class="num">
               {%- if p.avg_ms is not none %}{{ t('report.seconds', n='%.1f'|format(p.avg_ms / 1000)) }}
               {%- else %}<span aria-hidden="true">{{ t('report.none') }}</span><span class="sr-only">{{ t('report.no_answers') }}</span>{% endif -%}
@@ -116,7 +116,7 @@
           <span class="rq__text">{{ q.text }}</span>
         </h3>
         <ul class="rq__stats">
-          <li>{{ icon('check') }}{{ t('report.correct_pct', pct=q.correct_pct) }}</li>
+          <li>{{ icon('check') }}{{ t('report.correct_pct', pct=q.correct_pct) if q.correct_pct is not none else t('report.none') }}</li>
           <li>{{ icon('clock') }}{{ t('report.avg_time', seconds='%.1f'|format(q.avg_ms / 1000)) if q.avg_ms is not none else t('report.no_answers') }}</li>
           <li>{{ icon('x') }}{{ t('report.no_answer', count=q.no_answer) }}</li>
         </ul>
