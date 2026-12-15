@@ -7,7 +7,7 @@ The single source of truth shared by every part of the code. If code and this fi
 | Owner | Files |
 |---|---|
 | Lead | `run.py`, `app/i18n/__init__.py`, `app/data/**`, `app/services/` (except `quiz_rules.py`), `app/routes/game.py`, `app/sockets.py`, `scripts/simulate_players.py`, `docs/**`, `requirements*.txt`, `README.md` |
-| Backend (Phase 2) | `config.py`, `app/__init__.py`, `app/models.py`, `app/forms.py`, `app/auth.py`, `app/routes/quiz.py`, `app/services/quiz_rules.py`, `migrations/**`, `scripts/seed_data.py`, `.env.example` |
+| Backend | `config.py`, `app/__init__.py`, `app/models.py`, `app/forms.py`, `app/auth.py`, `app/routes/quiz.py`, `app/routes/history.py`, `app/services/quiz_rules.py`, `app/services/history.py`, `migrations/**`, `scripts/seed_data.py`, `.env.example` |
 | Frontend | `app/templates/**`, `app/static/**` (except vendored files in `app/static/js/vendor/`), `app/i18n/en.json` |
 | Tests | `tests/**` |
 
@@ -72,6 +72,7 @@ The server identifies the sender by socket, never by an id in the payload. Host 
 | `results` | `game:<code>` | `ResultsPayload` |
 | `game_over` | `game:<code>` | `GameOverPayload` |
 | `kicked` | that player's socket | `{}`. The server then disconnects it; the token stops working |
+| `game_saved` | `host:<code>` | `{"report_url": "/history/12"}`. Sent after `game_over` once the results are in the database (Phase 3). Never sent for games that are not saved |
 
 A successful `rejoin` disconnects any older socket of the same player (another tab, or a half-dead connection), so only one socket speaks for a player.
 
@@ -103,6 +104,8 @@ A successful `rejoin` disconnects any older socket of the same player (another t
 // HostState
 {"status": "lobby|question|results|ended", "code": "123456", "q": -1, "total": 5,
  "quiz_title": "Tech & Web Trivia", "lobby": LobbyPayload,
+ "saves_history": true,                 // false when the host was not logged in: show a hint on the final screen
+ "report_url": "/history/12"|null,      // set once saved, so a reconnecting host still gets the link
  "question": QuestionPayload|null,      // status == question or results (lets a reconnecting host redraw the options)
  "answer_count": {"answered": 0, "eligible": 3}|null,  // status == question
  "results": ResultsPayload|null,        // status == results
@@ -200,9 +203,9 @@ Phase 1 keeps everything in memory. Tables are created in the phase that first n
 | `users` | id, username (unique), email (unique), password_hash, xp, level, daily_streak, last_played_on, created_at |
 | `quizzes` | id, owner_id → users, title, description, category, is_public, created_at, updated_at |
 | `questions` | id, quiz_id → quizzes, position, type (`mc`, `tf`, `multi`, `text`, `poll`), text, options (JSON list), correct (JSON: list of indexes, or accepted strings for `text`, null for `poll`), time_limit, points, image_url |
-| `game_sessions` | id, quiz_id, host_id → users, join_code, status (`lobby`, `active`, `ended`), started_at, ended_at |
-| `participants` | id, session_id, user_id (nullable), nickname, score, xp_earned, joined_at |
-| `answers` | id, participant_id, question_id, choice (JSON), correct, time_taken_ms, points_awarded |
+| `game_sessions` | see section 9 |
+| `participants` | see section 9 |
+| `answers` | see section 9 |
 | `badges` | id, code (unique), name, description, icon |
 | `user_badges` | id, user_id, badge_id, awarded_at, unique (user_id, badge_id) |
 | `reports` | id, quiz_id, reporter_id (nullable), reason, created_at, resolved |
@@ -335,3 +338,87 @@ JSON requests send the CSRF token in the `X-CSRFToken` header. A JSON request fr
 | `category.other` | Other |
 
 Flash categories: `success`, `info`, `error`. Messages arrive already translated.
+
+## 9. Phase 3: game history and the host dashboard
+
+Decided by the lead while the user was away (2026-12-15); the user reviews them after the phase.
+
+1. A game is saved when it ends (last question or host "End game") if the host was logged in when they pressed Host and at least one question was opened. Games hosted while logged out are not saved; their final screen says so.
+2. The save is one batch write in the `next`/`end` socket handler, right after `game_over` is sent, so players never wait for the database. Then `game_saved` goes to the host.
+3. The saved game keeps a full copy of the quiz (`quiz_snapshot`). Editing or deleting the quiz later never changes a report. Deleting a quiz keeps its games (`quiz_id` becomes null).
+4. Players who are logged in on their phone are linked to their account (`participants.user_id`). Phase 4 uses this for XP; nothing shows it to players yet.
+5. Only the host sees a game's report. Reports are kept until the host deletes them.
+6. Kicked players are not saved.
+
+### Live game additions (`app/services/game_state.py`, lead)
+
+- `create_game(quiz, max_players, now, host_user_id=None, quiz_id=None)`. `Game.host_user_id`, `Game.quiz_id`, `Game.started_at` (UTC `datetime`, set by `start()`), `Game.report_url` (set by the socket layer after saving).
+- `Game.add_player(raw_nickname, sid, now, user_id=None)`. `Player.user_id`, `Player.joined_at` (UTC `datetime`).
+- Game question dicts may carry `"id"` (the `questions.id` row it came from; absent or null for the demo quiz). It is never sent to clients.
+- `Game.record()` returns `GameRecord`, or None if the game should not be saved (no host user, or no question opened):
+
+```jsonc
+// GameRecord (plain Python values; datetimes are timezone-aware UTC)
+{"code": "123456", "quiz_id": 4, "host_user_id": 1, "title": "Space Trivia",
+ "questions": [{"id": 40, "text": "...", "options": ["a", "b"], "correct": [0], "time_limit": 20, "points": 1000}],
+ "questions_played": 5,        // questions opened; less than len(questions) if the host ended early
+ "started_at": datetime, "ended_at": datetime,
+ "players": [                  // in final rank order, same ranks as GameOverPayload
+   {"nickname": "Ana", "user_id": 7, "score": 3450, "rank": 1, "correct_count": 4, "joined_at": datetime,
+    "first_q": 0,              // first question this player could answer (late joiners start later)
+    "answers": [{"q": 0, "choice": 1, "correct": true, "time_ms": 4880, "points": 878}]}]}
+```
+
+### Models (`app/models.py`, backend)
+
+| Model (table) | Columns |
+|---|---|
+| `GameSession` (`game_sessions`) | `id`, `quiz_id` → quizzes (nullable, set to null when the quiz is deleted), `host_id` → users (cascade delete), `join_code` (6), `status` (`ended` for now), `title` (≤80), `quiz_snapshot` (JSON list of question dicts as in GameRecord), `question_count`, `questions_played`, `player_count`, `started_at`, `ended_at`. `participants` ordered by rank then id, cascade delete-orphan |
+| `Participant` (`participants`) | `id`, `session_id` → game_sessions (cascade delete), `user_id` → users (nullable), `nickname` (≤16), `score`, `rank`, `correct_count`, `first_question` (= `first_q`), `xp_earned=0`, `joined_at`. `answers` cascade delete-orphan |
+| `GameAnswer` (`answers`) | `id`, `participant_id` → participants (cascade delete), `question_index` (position in the snapshot), `question_id` (plain integer, **not** a foreign key: reports outlive quiz edits), `choice` (JSON), `correct`, `time_taken_ms`, `points_awarded` |
+
+`Quiz.to_game_dict()` adds `"id"` to each question. One new migration adds the three tables.
+
+### Service (`app/services/history.py`, backend)
+
+- `save_game(record) -> GameSession` adds and commits everything in one transaction.
+- `build_report(game_session) -> Report` (below), computed from the saved rows.
+- `csv_rows(game_session) -> list[list[str]]`, header row first.
+- `host_stats(user_id) -> {"quizzes", "games", "players"}` (players = sum of `player_count`).
+- `play_counts(user_id) -> {quiz_id: {"count", "last_played"}}`.
+
+```jsonc
+// Report
+{"summary": {"players": 6, "questions_played": 5, "question_count": 5, "avg_score": 1950, "accuracy": 62},
+ "standings": [{"rank": 1, "nickname": "Ana", "score": 3450, "correct_count": 4, "answered": 5,
+                "accuracy": 80, "avg_ms": 4300, "has_account": true}],
+ "questions": [{"index": 0, "text": "...", "options": ["a", "b"], "correct": [0], "time_limit": 20, "points": 1000,
+                "counts": [4, 1], "no_answer": 1, "answered": 5, "correct_pct": 67, "avg_ms": 5100}],
+ "hardest": 3}   // index of the played question with the lowest correct_pct (ties: earliest); null if none answered
+```
+
+Percentages are whole numbers (rounded half up). `accuracy` = correct answers / questions the player could answer (from their first question to `questions_played`), as a percentage. `avg_ms` averages all of that player's answers (null if none). `correct_pct` = correct answers / players who could answer that question (joined before it). Questions after `questions_played` are listed with `"played": false` and no stats.
+
+### Pages (`app/routes/history.py`, backend; all login required, other hosts' games are 404)
+
+| Method and path | Template | Context |
+|---|---|---|
+| `GET /history` | `history/list.html` | `page` (Flask-SQLAlchemy pagination of the user's `GameSession`s, newest `ended_at` first, 20 per page, `?page=N`) |
+| `GET /history/<id>` | `history/report.html` | `game` (GameSession), `report` (Report) |
+| `GET /history/<id>/results.csv` | none | `text/csv`, `attachment; filename="tapfire-<join_code>-<YYYY-MM-DD>.csv"`. Columns: rank, nickname, score, correct, answered, accuracy %, average answer time (s). Cells starting with `=`, `+`, `-` or `@` get a leading `'` (spreadsheet formula injection) |
+| `POST /history/<id>/delete` | none | Flashes `flash.game_deleted`, redirects to `/history` |
+
+`GET /quizzes` (`quiz/list.html`) also gets `stats` (host_stats), `recent_games` (latest 5 GameSessions) and `play_counts`. The site header gets a "History" link for logged-in users.
+
+### Strings the backend uses
+
+| Key | Text |
+|---|---|
+| `flash.game_deleted` | Game report deleted. |
+| `csv.rank` | Rank |
+| `csv.nickname` | Nickname |
+| `csv.score` | Score |
+| `csv.correct` | Correct |
+| `csv.answered` | Answered |
+| `csv.accuracy` | Accuracy (%) |
+| `csv.avg_time` | Average answer time (s) |
