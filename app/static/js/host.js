@@ -431,9 +431,11 @@ socket.on('game_over', (f) => showFinal(f));
 
 // Appears next to "New game" without moving focus off the podium.
 function setReport(url) {
-  if (typeof url === 'string' && url.startsWith('/') && !url.startsWith('//')) {
-    reportUrl = url;
-    ctl.report.href = url;
+  // Same-site paths only. Resolving catches tricks like "/\\evil.com", which browsers read as "//".
+  const target = typeof url === 'string' && url.startsWith('/') ? new URL(url, location.origin) : null;
+  if (target && target.origin === location.origin) {
+    reportUrl = target.pathname;
+    ctl.report.href = reportUrl;
   }
   syncControls();
 }

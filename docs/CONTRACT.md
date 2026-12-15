@@ -394,10 +394,12 @@ Decided by the lead while the user was away (2026-12-15); the user reviews them 
                 "accuracy": 80, "avg_ms": 4300, "has_account": true}],
  "questions": [{"index": 0, "text": "...", "options": ["a", "b"], "correct": [0], "time_limit": 20, "points": 1000,
                 "counts": [4, 1], "no_answer": 1, "answered": 5, "correct_pct": 67, "avg_ms": 5100}],
- "hardest": 3}   // index of the played question with the lowest correct_pct (ties: earliest); null if none answered
+ "hardest": 3}   // index of the played question with the lowest correct_pct (ties: earliest), among
+                 // questions at least one player could answer; null if there is none. A question that
+                 // players could answer but nobody did counts, at 0%
 ```
 
-Percentages are whole numbers (rounded half up). `accuracy` = correct answers / questions the player could answer (from their first question to `questions_played`), as a percentage. `avg_ms` averages all of that player's answers (null if none). `correct_pct` = correct answers / players who could answer that question (joined before it). Questions after `questions_played` are listed with `"played": false` and no stats.
+Percentages are whole numbers (rounded half up). A percentage or average with nothing to divide by (no players, or a player who joined during the last question played) is null, and pages show "–". `accuracy` = correct answers / questions the player could answer (from their first question to `questions_played`), as a percentage. `avg_ms` averages all of that player's answers (null if none). `correct_pct` = correct answers / players who could answer that question (joined before it). Questions after `questions_played` are listed with `"played": false` and no stats.
 
 ### Pages (`app/routes/history.py`, backend; all login required, other hosts' games are 404)
 
