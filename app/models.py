@@ -119,6 +119,8 @@ class Quiz(db.Model):
         self.questions = questions
         # Editing only questions leaves the quiz row unchanged, so onupdate would not fire.
         self.updated_at = utcnow()
+        if self.id is None:
+            self.created_at = self.updated_at
 
 
 class Question(db.Model):

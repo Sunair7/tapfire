@@ -12,7 +12,7 @@ import secrets
 import sys
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app import create_app, db  # noqa: E402
@@ -145,7 +145,12 @@ QUIZZES = [
 def main():
     app = create_app()
     with app.app_context():
-        user = db.session.scalar(select(User).filter_by(username="demo"))
+        # Usernames are unique ignoring case, emails are unique: match either, or the insert fails.
+        user = db.session.scalar(
+            select(User).where(
+                or_(func.lower(User.username) == "demo", User.email == "demo@example.com")
+            )
+        )
         if user is None:
             password = os.environ.get("SEED_PASSWORD")
             if not password:

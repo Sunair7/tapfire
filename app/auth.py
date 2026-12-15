@@ -1,6 +1,6 @@
 """Accounts: sign up, log in, log out."""
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, flash, redirect, render_template, request, session, url_for
 from flask_login import login_user, logout_user
 from sqlalchemy.exc import IntegrityError
 
@@ -62,5 +62,6 @@ def login():
 @bp.post("/logout")
 def logout():
     logout_user()
+    session.pop("host_tokens", None)
     flash(t("flash.logged_out"), "info")
     return redirect(url_for("game.home"))

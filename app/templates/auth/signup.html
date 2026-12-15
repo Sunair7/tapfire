@@ -9,7 +9,7 @@
     <h1 id="auth-title" class="auth-card__title">{{ t('auth.signup_heading') }}</h1>
     <p class="auth-card__lead">{{ t('auth.signup_lead') }}</p>
     {{ form_alert(form) }}
-    {# No action: posts back to this URL with its query string, so ?next= survives. #}
+    {# No action: posts back to this URL. After sign-up the user always lands on /quizzes. #}
     <form class="stack" method="post" novalidate>
       {{ form.csrf_token }}
       {% set first_error = [form.username, form.email, form.password]|selectattr('errors')|map(attribute='name')|first|default('') %}
