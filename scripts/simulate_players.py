@@ -1,0 +1,230 @@
+"""Simulate bot players over Socket.IO against a running Tapfire server.
+
+Check mode (default): creates a game, drives the host, plays the demo quiz
+with N bots and verifies every score. Exits 1 on any mismatch.
+
+    python scripts/simulate_players.py --bots 40
+
+Demo mode: bots join a game you host in the browser and answer at random.
+
+    python scripts/simulate_players.py --code 123456 --bots 30
+"""
+
+import argparse
+import random
+import re
+import sys
+import threading
+import time
+from pathlib import Path
+
+import requests
+import socketio
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from app.data.demo_quiz import DEMO_QUIZ  # noqa: E402
+from app.services.scoring import points_for  # noqa: E402
+
+# shortcut: check mode knows the answers by reading the hard-coded demo quiz;
+# from Phase 2 it should create its own quiz through the API instead.
+QUIZ = DEMO_QUIZ["questions"]
+ADJECTIVES = "Swift Lucky Brave Clever Sunny Cosmic Turbo Mellow Zippy Witty".split()
+ANIMALS = "Otter Falcon Panda Lynx Koala Gecko Moose Raven Tiger Yak".split()
+TOLERANCE_MS = 400  # network and thread-scheduling slack between bot clock and server clock
+
+
+def bot_name(i):
+    name = f"{ADJECTIVES[i % 10]} {ANIMALS[i // 10 % 10]}"
+    return name if i < 100 else f"{name} {i // 100}"
+
+
+class Bot:
+    def __init__(self, i, url, code, check, rng):
+        self.name = bot_name(i)
+        self.url, self.code, self.check, self.rng = url, code, check, rng
+        self.sio = socketio.Client(reconnection=False)
+        self.player_id = None
+        self.seen_at = {}  # q -> monotonic time the question arrived
+        self.expected = {}  # q -> points this bot should have earned
+        self.results = {}  # q -> this bot's Standing from `results`
+        self.final = None
+        self.errors = []
+        self.done = threading.Event()
+        self.duplicate_tester = i == 0
+        self.sio.on("question", self.on_question)
+        self.sio.on("results", self.on_results)
+        self.sio.on("game_over", self.on_game_over)
+
+    def fail(self, message):
+        self.errors.append(f"{self.name}: {message}")
+
+    def connect_and_join(self):
+        self.sio.connect(self.url, transports=["websocket"], wait_timeout=10)
+        ack = self.sio.call("join", {"code": self.code, "nickname": self.name}, timeout=10)
+        if not ack.get("ok"):
+            raise RuntimeError(f"{self.name} could not join: {ack.get('error')}")
+        self.player_id = ack["player_id"]
+
+    def on_question(self, payload):
+        if "correct" in payload:
+            self.fail("question payload leaked the correct answer")
+        self.seen_at[payload["q"]] = time.monotonic()
+        limit = payload["time_limit_ms"] / 1000
+        delay = self.rng.uniform(0.2, min(limit * 0.5, 4))
+        threading.Timer(delay, self.answer, args=(payload,)).start()
+
+    def answer(self, payload):
+        q = payload["q"]
+        n = len(payload["options"])
+        if self.check:
+            right = QUIZ[q]["correct"][0]
+            wrong = [i for i in range(n) if i != right]
+            choice = right if self.rng.random() < 0.7 else self.rng.choice(wrong)
+        else:
+            choice = self.rng.randrange(n)
+        elapsed_ms = int((time.monotonic() - self.seen_at[q]) * 1000)
+        ack = self.sio.call("answer", {"q": q, "choice": choice}, timeout=10)
+        if not ack.get("ok"):
+            self.fail(f"answer to q{q} rejected: {ack.get('error')}")
+            return
+        if self.check:
+            question = QUIZ[q]
+            correct = choice in question["correct"]
+            limit_ms = question["time_limit"] * 1000
+            self.expected[q] = (points_for(question["points"], elapsed_ms, limit_ms, correct), correct)
+        if self.duplicate_tester:
+            again = self.sio.call("answer", {"q": q, "choice": choice}, timeout=10)
+            if again.get("ok") or again.get("error") not in ("duplicate", "not_open"):
+                self.fail(f"duplicate answer to q{q} was not rejected: {again}")
+
+    def on_results(self, payload):
+        mine = next((s for s in payload["standings"] if s["id"] == self.player_id), None)
+        if mine is None:
+            self.fail(f"missing from results of q{payload['q']}")
+            return
+        self.results[payload["q"]] = mine
+        if self.check and payload["correct"] != QUIZ[payload["q"]]["correct"]:
+            self.fail(f"results q{payload['q']} report the wrong correct answer")
+
+    def on_game_over(self, payload):
+        self.final = next((s for s in payload["standings"] if s["id"] == self.player_id), None)
+        self.done.set()
+
+    def verify(self):
+        if self.final is None:
+            return self.fail("no final standing")
+        for q, (points, correct) in self.expected.items():
+            got = self.results.get(q)
+            if got is None:
+                self.fail(f"no result for q{q}")
+                continue
+            if got["last_correct"] != correct:
+                self.fail(f"q{q} correct={got['last_correct']}, expected {correct}")
+            question = QUIZ[q]
+            slack = question["points"] * TOLERANCE_MS / (2 * question["time_limit"] * 1000)
+            if abs(got["last_points"] - points) > slack + 1:
+                self.fail(f"q{q} scored {got['last_points']}, expected about {points}")
+        total = sum(r["last_points"] for r in self.results.values())
+        if self.final["score"] != total:
+            self.fail(f"final score {self.final['score']} != sum of question points {total}")
+
+
+def create_game(url):
+    """Act as a host in a browser would: load the home page, POST /host with its CSRF token."""
+    http = requests.Session()
+    page = http.get(url + "/", timeout=10).text
+    match = re.search(r'name="csrf_token"[^>]*value="([^"]+)"', page) or re.search(
+        r'value="([^"]+)"[^>]*name="csrf_token"', page
+    )
+    if not match:
+        raise RuntimeError("no csrf_token field on the home page")
+    resp = http.post(
+        url + "/host", data={"csrf_token": match.group(1)}, allow_redirects=False, timeout=10
+    )
+    code = resp.headers.get("Location", "").rstrip("/").rsplit("/", 1)[-1]
+    if resp.status_code != 302 or not code.isdigit():
+        raise RuntimeError(f"POST /host failed: {resp.status_code}")
+    cookie = "; ".join(f"{k}={v}" for k, v in http.cookies.items())
+    return code, cookie
+
+
+def run_host(url, code, cookie, bots):
+    host = socketio.Client(reconnection=False)
+    results = threading.Event()
+    host.on("results", lambda _p: results.set())
+    host.connect(url, headers={"Cookie": cookie}, transports=["websocket"], wait_timeout=10)
+    ack = host.call("host_join", {"code": code}, timeout=10)
+    if not ack.get("ok"):
+        raise RuntimeError(f"host_join failed: {ack}")
+    lobby = ack["state"]["lobby"]
+    if lobby["count"] != len(bots):
+        raise RuntimeError(f"lobby shows {lobby['count']} players, expected {len(bots)}")
+    action = "start"
+    for q in range(len(QUIZ)):
+        results.clear()
+        ack = host.call(action, {}, timeout=10)
+        if not ack.get("ok"):
+            raise RuntimeError(f"host {action} failed: {ack}")
+        if not results.wait(QUIZ[q]["time_limit"] + 5):
+            raise RuntimeError(f"no results for q{q}")
+        action = "next"
+    host.call("next", {}, timeout=10)  # after the last question: game_over
+    return host
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--url", default="http://localhost:5000")
+    parser.add_argument("--bots", type=int, default=30)
+    parser.add_argument("--code", help="join this game (demo mode) instead of checking")
+    parser.add_argument("--seed", type=int, default=7)
+    args = parser.parse_args()
+    url = args.url.rstrip("/")
+    check = args.code is None
+
+    code, cookie = (None, None) if not check else create_game(url)
+    code = args.code or code
+    bots = [Bot(i, url, code, check, random.Random(args.seed + i)) for i in range(args.bots)]
+
+    joiners = [threading.Thread(target=b.connect_and_join) for b in bots]
+    for t in joiners:
+        t.start()
+    for t in joiners:
+        t.join()
+    joined = [b for b in bots if b.player_id]
+    print(f"{len(joined)}/{len(bots)} bots joined game {code}")
+
+    if not check:
+        print("Bots are answering. Drive the game from the host screen; Ctrl+C to stop.")
+        for b in bots:
+            b.done.wait()
+        print("Game over.")
+        return 0
+
+    started = time.monotonic()
+    host = run_host(url, code, cookie, joined)
+    for b in bots:
+        if not b.done.wait(10):
+            b.fail("never received game_over")
+        b.verify()
+        b.sio.disconnect()
+    host.disconnect()
+
+    errors = [e for b in bots for e in b.errors]
+    if len(joined) != len(bots):
+        errors.append(f"only {len(joined)} of {len(bots)} bots joined")
+    finals = sorted((b.final for b in bots if b.final), key=lambda s: s["rank"])
+    scores = [s["score"] for s in finals]
+    if scores != sorted(scores, reverse=True):
+        errors.append("final standings are not sorted by score")
+    for line in errors:
+        print("FAIL", line)
+    took = time.monotonic() - started
+    print(f"{'FAIL' if errors else 'PASS'}: {len(bots)} bots, {len(QUIZ)} questions, {took:.1f}s")
+    for s in finals[:3]:
+        print(f"  #{s['rank']} {s['nickname']}: {s['score']}")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
