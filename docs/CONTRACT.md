@@ -241,8 +241,8 @@ Phase 2 creates only these three tables, through one Flask-Migrate migration.
 | `GET /quizzes` | `quiz/list.html` | `quizzes` (current user's, newest `updated_at` first) | Login required |
 | `GET /quizzes/new` | `quiz/edit.html` | `quiz=None`, `quiz_data=None`, `editor_config` | Login required |
 | `GET /quizzes/<id>/edit` | `quiz/edit.html` | `quiz`, `quiz_data`, `editor_config` | Owner only, else 404 |
-| `POST /quizzes` | JSON | | Create. Body: `QuizData` without ids. 201 `{"ok": true, "id", "edit_url"}` or 400 `{"ok": false, "errors": [QuizError]}` |
-| `POST /quizzes/<id>` | JSON | | Update, owner only (else 404). Body: `QuizData`; questions with an `id` update that question, without one are added, missing ones are deleted. 200 `{"ok": true, "id", "edit_url"}` or 400 |
+| `POST /quizzes` | JSON | | Create. Body: `QuizData` without ids. 201 `{"ok": true, "id", "edit_url", "quiz": QuizData}` (with the new ids) or 400 `{"ok": false, "errors": [QuizError]}` |
+| `POST /quizzes/<id>` | JSON | | Update, owner only (else 404). Body: `QuizData`; questions with an `id` update that question, without one are added, missing ones are deleted. 200 `{"ok": true, "id", "edit_url", "quiz": QuizData}` or 400 |
 | `POST /quizzes/<id>/delete` | none | | Owner only. Flashes `flash.quiz_deleted`, redirects to `/quizzes` |
 | `POST /quizzes/<id>/host` | none | | Lead's `routes/game.py`. Owner only. Copies `quiz.to_game_dict()` into a new live game, redirects to `/host/<code>`. 10/min per IP |
 
