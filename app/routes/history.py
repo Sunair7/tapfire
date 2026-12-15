@@ -39,6 +39,7 @@ def list_games():
         select(GameSession)
         .filter_by(host_id=current_user.id)
         .order_by(GameSession.ended_at.desc(), GameSession.id.desc())
+        .options(selectinload(GameSession.winners))
     )
     page = db.paginate(query, per_page=PER_PAGE, error_out=False)
     if page.page > 1 and not page.items:  # past the last page: show the last one

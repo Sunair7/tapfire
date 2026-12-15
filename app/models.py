@@ -21,6 +21,9 @@ class UTCDateTime(db.TypeDecorator):
     impl = db.DateTime(timezone=True)
     cache_ok = True
 
+    def process_bind_param(self, value, dialect):
+        return value.astimezone(UTC) if value is not None and value.tzinfo else value
+
     def process_result_value(self, value, dialect):
         return value.replace(tzinfo=UTC) if value and value.tzinfo is None else value
 
@@ -179,6 +182,14 @@ class GameSession(db.Model):
         back_populates="session",
         order_by="(Participant.rank, Participant.id)",
         cascade="all, delete-orphan",
+    )
+    # Rank-1 rows only (ties share rank 1), so lists can show the winner without
+    # loading every participant of every game.
+    winners = db.relationship(
+        "Participant",
+        primaryjoin="and_(GameSession.id == Participant.session_id, Participant.rank == 1)",
+        order_by="Participant.id",
+        viewonly=True,
     )
 
 

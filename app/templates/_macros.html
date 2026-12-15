@@ -105,7 +105,7 @@
 {# Saved game in a list (history page, dashboard "Recent games"). The title link covers the row.
    relative: "2 days ago" instead of the full date. #}
 {% macro game_row(game, relative=false) -%}
-{%- set winner = game.participants[0] if game.participants else none %}
+{%- set winner = game.winners[0] if game.winners else none %}
 <li class="game-row">
   <div class="game-row__main">
     <a class="game-row__title" href="/history/{{ game.id }}">{{ game.title }}</a>

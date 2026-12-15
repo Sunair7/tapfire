@@ -50,6 +50,7 @@ def list_quizzes():
         select(GameSession)
         .filter_by(host_id=current_user.id)
         .order_by(GameSession.ended_at.desc(), GameSession.id.desc())
+        .options(selectinload(GameSession.winners))
         .limit(5)
     ).all()
     return render_template(
