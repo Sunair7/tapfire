@@ -2,7 +2,7 @@
 
 A live quiz game for a room full of phones. The host puts a join code on the big screen, players join from their phones, answer timed questions, and a leaderboard updates after every round.
 
-**Status:** Phase 1 of 6. One built-in quiz, playable end to end. Accounts, a quiz editor, XP and polls come in later phases.
+**Status:** Phase 2 of 6. Live games, accounts, and a quiz editor: sign up, write your own quizzes, host them. Game history, XP and polls come in later phases.
 
 Built with Flask, Flask-SocketIO, vanilla JavaScript and plain CSS. No front-end framework, no build step.
 
@@ -15,12 +15,16 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
 Copy-Item .env.example .env
+flask db upgrade
+python scripts/seed_data.py
 python run.py
 ```
 
+`flask db upgrade` creates the SQLite database in `instance/`. `seed_data.py` adds a `demo` account with three quizzes; it prints the password unless you set `SEED_PASSWORD` in `.env`.
+
 The server prints two addresses:
 
-- **This computer:** open `http://localhost:5000`, click **Host the demo quiz**. That tab is the host screen.
+- **This computer:** open `http://localhost:5000`. Click **Host the demo quiz**, or sign up (or log in as `demo`) and host one of your own quizzes from **My quizzes**. That tab is the host screen.
 - **Phones on the same Wi-Fi:** scan the QR code on the host screen, or open the printed `http://<your-LAN-IP>:5000/play`.
 
 If a phone cannot connect, Windows Firewall is usually blocking Python. Allow it on **private** networks when Windows asks, and make sure your Wi-Fi is set to *Private*, not *Public*.
