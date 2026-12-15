@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "_macros.html" import shape_row with context %}
+{% block title %}{{ t('error.page_title', status=status) }}{% endblock %}
+{% block body_class %}page-error{% endblock %}
+{% block content %}
+<main class="center-page">
+  <section class="card error-card" aria-labelledby="error-title">
+    {{ shape_row('shape-row--small') }}
+    <p class="error-card__status">{{ status }}</p>
+    <h1 id="error-title" class="error-card__title">{{ t(message_key) }}</h1>
+    <a class="btn btn--primary btn--xl" href="/">{{ t('common.home') }}</a>
+  </section>
+</main>
+{% endblock %}

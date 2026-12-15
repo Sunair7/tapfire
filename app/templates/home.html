@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, shape_row with context %}
+{% block title %}{{ t('home.page_title') }}{% endblock %}
+{% block body_class %}page-home{% endblock %}
+{% block content %}
+<main class="home">
+  <header class="home__hero">
+    <img class="home__logo" src="{{ url_for('static', filename='img/logo.svg') }}" alt="{{ t('app.name') }}" width="238" height="64">
+    <h1 class="home__title">{{ t('home.headline') }}</h1>
+    <p class="home__lead">{{ t('home.lead') }}</p>
+    {{ shape_row('shape-row--hero') }}
+  </header>
+
+  <div class="home__cards">
+    <section class="card home-card" aria-labelledby="join-title">
+      <h2 id="join-title" class="home-card__title">{{ t('home.join_heading') }}</h2>
+      <p class="home-card__text">{{ t('home.join_hint') }}</p>
+      <form class="home-card__form" action="/play" method="get">
+        <label class="label" for="home-code">{{ t('home.code_label') }}</label>
+        <input id="home-code" class="input input--code" name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required title="{{ t('home.code_hint') }}">
+        <button class="btn btn--primary btn--xl btn--block" type="submit">{{ t('home.join_button') }}</button>
+      </form>
+    </section>
+
+    <section class="card home-card" aria-labelledby="host-title">
+      <h2 id="host-title" class="home-card__title">{{ t('home.host_heading') }}</h2>
+      <p class="home-card__text">{{ t('home.host_hint') }}</p>
+      <form class="home-card__form" action="/host" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn--secondary btn--xl btn--block" type="submit">{{ icon('play') }}<span>{{ t('home.host_button') }}</span></button>
+      </form>
+    </section>
+  </div>
+</main>
+{% endblock %}

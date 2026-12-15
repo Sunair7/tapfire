@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0D0E17">
+  <title>{% block title %}{{ t('app.name') }}{% endblock %}</title>
+  <meta name="description" content="{{ t('app.description') }}">
+  <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@800&family=Figtree:wght@400;600;700&display=swap">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <script id="i18n-strings" type="application/json">{{ i18n_strings|tojson }}</script>
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  {% from "_macros.html" import icon with context %}
+  <div id="conn-banner" class="conn-banner" role="status" aria-live="polite" hidden>{{ icon('wifi-off') }}<span data-text></span></div>
+  {% block content %}{% endblock %}
+  {% block scripts %}{% endblock %}
+</body>
+</html>
