@@ -11,7 +11,7 @@ const saveBtn = $('save-btn');
 const live = $('editor-live');
 const tplQuestion = $('tpl-question').content.firstElementChild;
 const tplRow = $('tpl-answer-row').content.firstElementChild;
-const csrf = document.querySelector('meta[name="csrf-token"]').content;
+let csrf = document.querySelector('meta[name="csrf-token"]').content;
 
 const pick = (values, want) => (values.includes(want) ? want : values[0]);
 const DEFAULT_TIME = pick(config.time_limits, 20);
@@ -432,17 +432,25 @@ async function save() {
   const sentVersion = version;
   const uids = state.questions.map((q) => q.uid);
   const isNew = state.id == null;
+  const body = JSON.stringify(payload());
   let res = null;
   let data = null;
-  try {
-    res = await fetch(isNew ? '/quizzes' : `/quizzes/${state.id}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRFToken': csrf },
-      body: JSON.stringify(payload()),
-    });
-    data = await res.json().catch(() => null);
-  } catch {
-    res = null; // network failure
+  // Two tries at most: after logging in again in another tab, the page's CSRF token is stale
+  // and the server answers 400 "csrf" with a fresh one.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      res = await fetch(isNew ? '/quizzes' : `/quizzes/${state.id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRFToken': csrf },
+        body,
+      });
+      data = await res.json().catch(() => null);
+    } catch {
+      res = null; // network failure
+    }
+    if (res?.status !== 400 || typeof data?.csrf_token !== 'string') break;
+    csrf = data.csrf_token;
+    document.querySelector('meta[name="csrf-token"]').content = csrf;
   }
   saving = false;
   saveBtn.removeAttribute('aria-disabled');

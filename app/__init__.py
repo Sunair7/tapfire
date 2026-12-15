@@ -2,14 +2,14 @@
 
 import os
 
-from flask import Flask, render_template
+from flask import Flask, flash, jsonify, redirect, render_template, request, url_for
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
-from flask_login import LoginManager
+from flask_login import LoginManager, current_user, login_url
 from flask_migrate import Migrate
 from flask_socketio import SocketIO
 from flask_sqlalchemy import SQLAlchemy
-from flask_wtf.csrf import CSRFError, CSRFProtect
+from flask_wtf.csrf import CSRFError, CSRFProtect, generate_csrf
 from sqlalchemy import MetaData
 
 from config import CONFIGS, DEV_SECRET
@@ -65,9 +65,7 @@ def create_app(env=None):
     from .i18n import STRINGS, t
 
     login_manager.init_app(app)
-    login_manager.login_view = "auth.login"
-    login_manager.login_message = t("flash.login_required")
-    login_manager.login_message_category = "info"
+    login_manager.unauthorized_handler(_unauthorized)
 
     app.jinja_env.globals.update(t=t, i18n_strings=STRINGS)
 
@@ -93,4 +91,37 @@ def _register_error_pages(app):
 
     for status in ERROR_KEYS:
         app.register_error_handler(status, lambda _e, s=status: render(s))
-    app.register_error_handler(CSRFError, lambda _e: render(400))
+    app.register_error_handler(CSRFError, _csrf_error(render))
+
+
+def _login_required_json():
+    return jsonify(ok=False, errors=[{"path": "", "code": "login_required"}]), 401
+
+
+def _unauthorized():
+    # The editor's fetch() must not follow a redirect to the login page.
+    if request.is_json:
+        return _login_required_json()
+    from .i18n import t
+
+    flash(t("flash.login_required"), "info")
+    # A POST-only URL (delete, host) would 405 when reopened after login: go to the list.
+    if request.method == "GET":
+        target = request.full_path if request.query_string else request.path
+    else:
+        target = url_for("quiz.list")
+    return redirect(login_url("auth.login", next_url=target))
+
+
+def _csrf_error(render):
+    def handler(_e):
+        if not request.is_json:
+            return render(400)
+        if not current_user.is_authenticated:
+            return _login_required_json()
+        # Logged in again in another tab: the page's token is stale. Send a fresh one so the
+        # editor can retry once without a reload (which would lose unsaved edits).
+        errors = [{"path": "", "code": "csrf"}]
+        return jsonify(ok=False, errors=errors, csrf_token=generate_csrf()), 400
+
+    return handler
