@@ -12,6 +12,7 @@ import hmac
 import secrets
 import threading
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from . import moderation
 from .scoring import points_for
@@ -22,6 +23,11 @@ IDLE_TTL = 2 * 60 * 60
 HOST = "host"
 
 LOBBY, QUESTION, RESULTS, ENDED = "lobby", "question", "results", "ended"
+
+
+def utcnow():
+    """Wall-clock time for saved history. Game timing uses the monotonic `now` instead."""
+    return datetime.now(UTC)
 
 
 class GameError(Exception):
@@ -50,6 +56,8 @@ class Player:
     sid: str | None = None
     score: int = 0
     answers: dict[int, Answer] = field(default_factory=dict)
+    user_id: int | None = None  # logged-in player's account, for history and XP
+    joined_at: datetime = field(default_factory=utcnow)
 
     @property
     def connected(self):
@@ -61,8 +69,12 @@ class Player:
 
 
 class Game:
-    def __init__(self, code, quiz, max_players, now):
+    def __init__(self, code, quiz, max_players, now, host_user_id=None, quiz_id=None):
         self.code = code
+        self.host_user_id = host_user_id  # None: hosted while logged out, so not saved
+        self.quiz_id = quiz_id
+        self.started_at = None  # wall clock, set by start()
+        self.report_url = None  # set by the socket layer once the game is saved
         self.host_token = secrets.token_urlsafe(24)
         self.quiz = quiz
         self.questions = quiz["questions"]
@@ -84,7 +96,7 @@ class Game:
 
     # ---- players ----
 
-    def add_player(self, raw_nickname, sid, now):
+    def add_player(self, raw_nickname, sid, now, user_id=None):
         name = moderation.normalize_nickname(raw_nickname)
         if name is None:
             raise GameError("nickname_invalid")
@@ -103,6 +115,7 @@ class Game:
             self._seq += 1
             first_q = 0 if self.status == LOBBY else self.q + 1
             player = Player(pid, secrets.token_urlsafe(24), name, self._seq, first_q, sid)
+            player.user_id = user_id
             self.players[pid] = player
             self.touched = now
             return player
@@ -150,6 +163,7 @@ class Game:
         with self.lock:
             if self.status != LOBBY or not any(p.connected for p in self.players.values()):
                 raise GameError("bad_state")
+            self.started_at = utcnow()
             return self._open_next(now)
 
     def advance(self, now):
@@ -279,13 +293,20 @@ class Game:
         with self.lock:
             return self._standings()
 
-    def _standings(self):
+    def _ranked(self):
+        """[(rank, player)] best first. Equal score and correct-answer time share a rank."""
         ranked = sorted(self.players.values(), key=lambda p: (-p.score, p.correct_ms, p.seq))
-        rows, prev_key, rank = [], None, 0
+        out, prev_key, rank = [], None, 0
         for position, p in enumerate(ranked, 1):
             key = (p.score, p.correct_ms)
             if key != prev_key:
                 rank, prev_key = position, key
+            out.append((rank, p))
+        return out
+
+    def _standings(self):
+        rows = []
+        for rank, p in self._ranked():
             last = p.answers.get(self.q)
             rows.append(
                 {
@@ -338,6 +359,47 @@ class Game:
                 "answer_count": self.answer_count_payload() if open_ else None,
                 "results": self.last_results if self.status == RESULTS else None,
                 "final": self.final if self.status == ENDED else None,
+                "saves_history": self.host_user_id is not None,
+                "report_url": self.report_url,
+            }
+
+    def record(self):
+        """GameRecord (docs/CONTRACT.md section 9) for the database, or None if this game
+        is not saved: still running, hosted while logged out, or ended before any question."""
+        with self.lock:
+            if self.status != ENDED or self.host_user_id is None or self.q < 0:
+                return None
+            return {
+                "code": self.code,
+                "quiz_id": self.quiz_id,
+                "host_user_id": self.host_user_id,
+                "title": self.quiz["title"],
+                "questions": [dict(q) for q in self.questions],
+                "questions_played": self.q + 1,
+                "started_at": self.started_at,
+                "ended_at": utcnow(),
+                "players": [
+                    {
+                        "nickname": p.nickname,
+                        "user_id": p.user_id,
+                        "score": p.score,
+                        "rank": rank,
+                        "correct_count": sum(a.correct for a in p.answers.values()),
+                        "joined_at": p.joined_at,
+                        "first_q": p.first_q,
+                        "answers": [
+                            {
+                                "q": q,
+                                "choice": a.choice,
+                                "correct": a.correct,
+                                "time_ms": a.time_ms,
+                                "points": a.points,
+                            }
+                            for q, a in sorted(p.answers.items())
+                        ],
+                    }
+                    for rank, p in self._ranked()
+                ],
             }
 
     def player_state(self, pid, now):
@@ -374,13 +436,13 @@ _sids: dict[str, tuple[str, str]] = {}  # sid -> (code, player id or HOST)
 _lock = threading.Lock()
 
 
-def create_game(quiz, max_players, now):
+def create_game(quiz, max_players, now, host_user_id=None, quiz_id=None):
     with _lock:
         _purge(now)
         code = f"{secrets.randbelow(10**6):06d}"
         while code in _games:
             code = f"{secrets.randbelow(10**6):06d}"
-        game = Game(code, quiz, max_players, now)
+        game = Game(code, quiz, max_players, now, host_user_id, quiz_id)
         _games[code] = game
         return game
 

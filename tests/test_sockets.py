@@ -25,6 +25,8 @@ REAL_TIMER = sockets._timer
 
 QUESTION_KEYS = {"q", "total", "text", "options", "time_limit_ms", "remaining_ms", "points"}
 HOST_STATE_KEYS = {
+    "saves_history",
+    "report_url",
     "status",
     "code",
     "q",
@@ -150,6 +152,8 @@ def test_host_join_returns_host_state(flask_app, http):
         "answer_count": None,
         "results": None,
         "final": None,
+        "saves_history": False,  # this test hosts while logged out
+        "report_url": None,
     }
     # The host page sends host_join again on every reconnect.
     assert sock.emit("host_join", {"code": code}, callback=True)["ok"] is True

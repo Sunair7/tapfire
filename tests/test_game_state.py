@@ -36,6 +36,8 @@ STANDING_KEYS = {
     "connected",
 }
 HOST_KEYS = {
+    "saves_history",
+    "report_url",
     "status",
     "code",
     "q",
@@ -540,6 +542,8 @@ def test_host_state_in_every_status():
         "answer_count": None,
         "results": None,
         "final": None,
+        "saves_history": False,
+        "report_url": None,
     }
 
     g.start(T0)
@@ -666,3 +670,69 @@ def test_sid_registry():
     assert gs.unbind_sid("sid-1") == ("123456", "pid-1")
     assert gs.unbind_sid("sid-1") is None
     assert gs.lookup_sid("sid-1") is None
+
+
+# ---- record (saved history, docs/CONTRACT.md section 9) ----
+
+
+def hosted_game():
+    return gs.create_game(QUIZ, 60, 0.0, host_user_id=7, quiz_id=3)
+
+
+def test_record_is_none_unless_a_logged_in_host_finished_a_started_game():
+    g, _ = started()
+    assert g.record() is None  # still running
+    g.end(T0 + 1)
+    assert g.record() is None  # hosted while logged out
+    lobby_only = hosted_game()
+    lobby_only.add_player("Ana", "s0", 1.0)
+    lobby_only.end(2.0)
+    assert lobby_only.record() is None  # ended before the first question
+
+
+def test_record_after_host_ends_early():
+    g = hosted_game()
+    ana = g.add_player("Ana", "s0", 1.0, user_id=42)
+    bob = g.add_player("Bob", "s1", 1.0)
+    g.start(T0)
+    g.submit_answer(ana.pid, 0, 0, T0 + 5)  # correct, 5 s of 20
+    g.submit_answer(bob.pid, 0, 2, T0 + 1)  # wrong
+    g.close_question(None, T0 + 6)
+    g.end(T0 + 7)  # host ends with question 1 never opened
+
+    rec = g.record()
+    assert rec["quiz_id"] == 3 and rec["host_user_id"] == 7
+    assert rec["title"] == "Test quiz"
+    assert rec["questions_played"] == 1
+    assert [q["text"] for q in rec["questions"]] == ["Q0", "Q1"]
+    assert rec["started_at"].tzinfo is not None
+    assert rec["ended_at"] >= rec["started_at"]
+    first, second = rec["players"]
+    assert (first["nickname"], first["rank"], first["user_id"]) == ("Ana", 1, 42)
+    assert first["answers"] == [
+        {"q": 0, "choice": 0, "correct": True, "time_ms": 5000, "points": 875}
+    ]
+    assert first["correct_count"] == 1 and first["first_q"] == 0
+    assert (second["nickname"], second["rank"], second["user_id"]) == ("Bob", 2, None)
+    assert second["answers"][0]["correct"] is False and second["score"] == 0
+
+
+def test_record_keeps_late_joiners_first_question_and_drops_kicked_players():
+    g = hosted_game()
+    ana = g.add_player("Ana", "s0", 1.0)
+    eve = g.add_player("Eve", "s9", 1.0)
+    g.start(T0)
+    late = g.add_player("Cy", "s2", T0 + 1)
+    g.kick(eve.pid)
+    g.close_question(None, T0 + 2)
+    g.advance(T0 + 3)
+    g.submit_answer(late.pid, 1, 1, T0 + 4)
+    g.close_question(None, T0 + 5)
+    g.advance(T0 + 6)  # past the last question: the game ends
+    assert g.status == gs.ENDED
+    rec = g.record()
+    names = {p["nickname"]: p for p in rec["players"]}
+    assert set(names) == {"Ana", "Cy"}
+    assert names["Cy"]["first_q"] == 1 and names["Ana"]["first_q"] == 0
+    assert rec["questions_played"] == 2
+    assert ana.answers == {}
