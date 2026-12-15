@@ -246,11 +246,11 @@ Phase 2 creates only these three tables, through one Flask-Migrate migration.
 | `POST /quizzes/<id>/delete` | none | | Owner only. Flashes `flash.quiz_deleted`, redirects to `/quizzes` |
 | `POST /quizzes/<id>/host` | none | | Lead's `routes/game.py`. Owner only. Copies `quiz.to_game_dict()` into a new live game, redirects to `/host/<code>`. 10/min per IP |
 
-JSON requests send the CSRF token in the `X-CSRFToken` header. `base.html` exposes it as `<meta name="csrf-token" content="{{ csrf_token() }}">`.
+JSON requests send the CSRF token in the `X-CSRFToken` header. A JSON request from a logged-out user gets 401 `{"ok": false, "errors": [{"path": "", "code": "login_required"}]}` instead of a redirect. `base.html` exposes it as `<meta name="csrf-token" content="{{ csrf_token() }}">`.
 
 ```jsonc
 // QuizData (editor <-> server). `quiz_data` in the template is this dict, with ids.
-{"id": 12, "title": "Space Trivia", "description": "", "category": "Science",
+{"id": 12, "title": "Space Trivia", "description": "", "category": "science",
  "questions": [{"id": 40, "text": "Closest star?", "options": ["Sun", "Sirius"],
                 "correct": [0], "time_limit": 20, "points": 1000}]}
 
@@ -270,6 +270,7 @@ JSON requests send the CSRF token in the `X-CSRFToken` header. `base.html` expos
 
 | Code | Rule |
 |---|---|
+| `login_required` | (401 only) the user is no longer logged in |
 | `invalid` | Body or a field has the wrong type, or a question `id` is not one of this quiz's (`existing_ids`) |
 | `title_length` | `title` 3–80 chars |
 | `description_length` | `description` ≤300 |
