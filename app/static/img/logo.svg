@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 0 238 64" width="238" height="64" role="img" aria-labelledby="tf-title">
+  <title id="tf-title">Tapfire</title>
+  <defs>
+    <linearGradient id="tf-flame" x1="0" y1="64" x2="0" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF6A3D"/>
+      <stop offset="1" stop-color="#FFB547"/>
+    </linearGradient>
+  </defs>
+  <!-- Mark: two concentric tap ripples shaped as a flame, spark dot at the tip -->
+  <g fill="none" stroke="url(#tf-flame)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M27.5 14C21 22 12 30 12 40a20 20 0 0 0 40 0c0-10-9-18-15.5-26"/>
+    <path d="M32 23c4 5 10 10 10 17a10 10 0 0 1-20 0c0-7 6-12 10-17z"/>
+  </g>
+  <circle cx="32" cy="5" r="4" fill="url(#tf-flame)"/>
+  <!-- Wordmark: geometric stroke letters -->
+  <g transform="translate(72 0)" fill="none" stroke="#F5F6FA" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 14h22M11 14v36"/>
+    <circle cx="32" cy="40" r="10"/>
+    <path d="M42 30v20"/>
+    <path d="M55 30v30"/>
+    <circle cx="65" cy="40" r="10"/>
+    <path d="M103 14h-3a7 7 0 0 0-7 7v29M87 30h14"/>
+    <path d="M115 30v20"/>
+    <path d="M128 50V30M128 40a10 10 0 0 1 10-10h1.5"/>
+    <path d="M149 40h20a10 10 0 1 0-2.93 7.07"/>
+  </g>
+  <circle cx="187" cy="16" r="4.2" fill="url(#tf-flame)"/>
+</svg>

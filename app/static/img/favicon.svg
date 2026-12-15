@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="tf-flame" x1="0" y1="64" x2="0" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF6A3D"/>
+      <stop offset="1" stop-color="#FFB547"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#tf-flame)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M27.5 14C21 22 12 30 12 40a20 20 0 0 0 40 0c0-10-9-18-15.5-26"/>
+    <path d="M32 23c4 5 10 10 10 17a10 10 0 0 1-20 0c0-7 6-12 10-17z"/>
+  </g>
+  <circle cx="32" cy="5" r="4" fill="url(#tf-flame)"/>
+</svg>
