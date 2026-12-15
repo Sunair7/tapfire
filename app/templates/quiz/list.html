@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, shape_row with context %}
+{% from "_macros.html" import icon, shape_row, game_row with context %}
 {% block title %}{{ t('dash.page_title') }}{% endblock %}
 {% block body_class %}page-dash{% endblock %}
 {% block content %}
@@ -11,15 +11,40 @@
     {% endif %}
   </div>
 
+  {% if stats and (quizzes or stats.games) %}
+  <section aria-labelledby="stats-title">
+    <h2 id="stats-title" class="sr-only">{{ t('dash.stats_heading') }}</h2>
+    <dl class="stat-tiles">
+      <div class="stat-tile"><dt class="stat-tile__label">{{ t('dash.stat_quizzes') }}</dt><dd class="stat-tile__value">{{ '{:,}'.format(stats.quizzes) }}</dd></div>
+      <div class="stat-tile"><dt class="stat-tile__label">{{ t('dash.stat_games') }}</dt><dd class="stat-tile__value">{{ '{:,}'.format(stats.games) }}</dd></div>
+      <div class="stat-tile"><dt class="stat-tile__label">{{ t('dash.stat_players') }}</dt><dd class="stat-tile__value">{{ '{:,}'.format(stats.players) }}</dd></div>
+    </dl>
+  </section>
+  {% endif %}
+
   {% if quizzes %}
+  <h2 class="sr-only">{{ t('dash.quizzes_heading') }}</h2>
   <ul class="quiz-grid">
     {% for quiz in quizzes %}
     <li class="card quiz-card">
-      <h2 class="quiz-card__title">{{ quiz.title }}</h2>
+      <h3 class="quiz-card__title">{{ quiz.title }}</h3>
       <p class="quiz-card__meta">
         <span class="tag tag--sm">{{ t('category.' ~ quiz.category) }}</span>
         <span>{{ t('dash.questions_one' if quiz.question_count == 1 else 'dash.questions_other', count=quiz.question_count) }}</span>
-        <time datetime="{{ quiz.updated_at.isoformat() }}" data-relative>{{ t('dash.edited', time=quiz.updated_at.strftime('%Y-%m-%d')) }}</time>
+        <time datetime="{{ quiz.updated_at.isoformat() }}" data-relative data-key="dash.edited">{{ t('dash.edited', time=quiz.updated_at.strftime('%Y-%m-%d')) }}</time>
+      </p>
+      {% set played = play_counts.get(quiz.id) if play_counts %}
+      <p class="quiz-card__played">
+        {{ icon('history') }}
+        {%- if played %}
+        <span>{{ t('dash.played_one' if played['count'] == 1 else 'dash.played_other', count=played['count']) }}</span>
+        {%- if played['last_played'] %}
+        <span aria-hidden="true">·</span>
+        <time datetime="{{ played['last_played'].isoformat() }}" data-relative data-key="dash.last_played">{{ t('dash.last_played', time=played['last_played'].strftime('%Y-%m-%d')) }}</time>
+        {%- endif %}
+        {%- else %}
+        <span>{{ t('dash.not_played') }}</span>
+        {%- endif %}
       </p>
       <div class="quiz-card__actions">
         <form action="/quizzes/{{ quiz.id }}/host" method="post">
@@ -27,7 +52,7 @@
           <button class="btn btn--primary" type="submit" aria-label="{{ t('dash.host_label', title=quiz.title) }}">{{ icon('play') }}<span>{{ t('dash.host') }}</span></button>
         </form>
         <a class="btn btn--secondary" href="/quizzes/{{ quiz.id }}/edit" aria-label="{{ t('dash.edit_label', title=quiz.title) }}">{{ icon('pencil') }}<span>{{ t('dash.edit') }}</span></a>
-        <form class="quiz-card__delete" action="/quizzes/{{ quiz.id }}/delete" method="post" data-confirm-delete data-title="{{ quiz.title }}">
+        <form class="quiz-card__delete" action="/quizzes/{{ quiz.id }}/delete" method="post" data-confirm="delete-dialog" data-confirm-title="{{ t('dash.delete_title', title=quiz.title) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="btn btn--ghost btn--danger-text" type="submit" aria-label="{{ t('dash.delete_label', title=quiz.title) }}">{{ icon('trash') }}<span>{{ t('dash.delete') }}</span></button>
         </form>
@@ -60,8 +85,20 @@
     </div>
   </section>
   {% endif %}
+
+  {% if recent_games %}
+  <section class="dash-recent" aria-labelledby="recent-title">
+    <div class="section-head">
+      <h2 id="recent-title" class="section-title">{{ t('dash.recent_heading') }}</h2>
+      <a class="section-head__link" href="/history"><span>{{ t('dash.see_all') }}</span>{{ icon('arrow-right') }}</a>
+    </div>
+    <ol class="game-list">
+      {% for game in recent_games %}{{ game_row(game, relative=true) }}{% endfor %}
+    </ol>
+  </section>
+  {% endif %}
 </main>
 {% endblock %}
 {% block scripts %}
-{% if quizzes %}<script type="module" src="{{ url_for('static', filename='js/dashboard.js') }}"></script>{% endif %}
+<script type="module" src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 {% endblock %}
