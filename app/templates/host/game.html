@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, shape_row, svg_templates, option_template with context %}
+{% block title %}{{ t('host.page_title', code=code) }}{% endblock %}
+{% block body_class %}page-host{% endblock %}
+{% block content %}
+<main id="host-app" class="host" data-code="{{ code }}" data-join-url="{{ join_url }}" data-total="{{ total_questions }}" data-max="{{ max_players }}">
+  <header class="h-top">
+    <img class="h-top__logo" src="{{ url_for('static', filename='img/logo.svg') }}" alt="{{ t('app.name') }}" width="149" height="40">
+    <p class="h-top__title">{{ quiz_title }}</p>
+    <p id="h-top-join" class="h-top__join" hidden>
+      <span>{{ t('host.join_at') }}</span>
+      <strong class="h-top__url">{{ join_url_display }}</strong>
+      <span class="code-pill">{{ code[:3] }} {{ code[3:] }}</span>
+    </p>
+  </header>
+
+  <section id="v-lobby" class="h-view h-lobby" aria-labelledby="lobby-title">
+    <div class="join-band">
+      <div class="join-band__text">
+        <h1 id="lobby-title" class="join-band__lead" tabindex="-1">{{ t('host.join_at') }} <span class="join-band__url">{{ join_url_display }}</span></h1>
+        <p class="join-band__label">{{ t('host.enter_code') }}</p>
+        <p class="join-code"><span>{{ code[:3] }}</span> <span>{{ code[3:] }}</span></p>
+      </div>
+      <figure class="qr-card">
+        <div class="qr-card__code" role="img" aria-label="{{ t('host.qr_label', url=join_url_display) }}">{{ qr_svg|safe }}</div>
+        <figcaption class="qr-card__caption">{{ t('host.scan_to_join') }}</figcaption>
+      </figure>
+    </div>
+    <div class="players-panel">
+      <h2 id="players-title" class="players-panel__title" tabindex="-1">{{ icon('users') }}<span id="h-count">{{ t('host.players_count', count=0, max=max_players) }}</span></h2>
+      <div id="h-empty" class="players-panel__empty">
+        {{ shape_row('shape-row--wave') }}
+        <p>{{ t('host.waiting_players') }}</p>
+      </div>
+      <ul id="h-players" class="chips" aria-labelledby="players-title"></ul>
+    </div>
+  </section>
+
+  <section id="v-round" class="h-view h-round" aria-labelledby="r-text" hidden>
+    <div class="h-round__meta">
+      <span id="r-progress" class="tag"></span>
+      <span id="r-points" class="tag"></span>
+      <span id="r-answered" class="tag tag--strong"></span>
+    </div>
+    <div class="h-round__head">
+      <h1 id="r-text" class="h-round__text" tabindex="-1"></h1>
+      <div id="h-ring" class="ring" aria-hidden="true">
+        <svg viewBox="0 0 100 100" focusable="false"><circle class="ring__track" cx="50" cy="50" r="45"/><circle id="ring-bar" class="ring__bar" cx="50" cy="50" r="45" stroke-dasharray="282.74" stroke-dashoffset="0"/></svg>
+        <span id="ring-num" class="ring__num"></span>
+      </div>
+    </div>
+    <ul id="r-options" class="opts"></ul>
+  </section>
+
+  <section id="v-board" class="h-view h-board" aria-labelledby="board-title" hidden>
+    <h1 id="board-title" class="h-board__title" tabindex="-1">{{ t('host.leaderboard_heading') }}</h1>
+    <ol id="board" class="board"></ol>
+  </section>
+
+  <section id="v-final" class="h-view h-final" aria-labelledby="final-title" hidden>
+    <div class="h-final__stage">
+      <h1 id="final-title" class="h-final__title" tabindex="-1">{{ t('host.final_heading') }}</h1>
+      <ol id="podium" class="podium"></ol>
+    </div>
+    <div class="h-final__all">
+      <h2 class="h-final__subtitle">{{ t('host.all_players') }}</h2>
+      <ol id="final-list" class="final-list"></ol>
+    </div>
+  </section>
+
+  <section id="v-lost" class="h-view h-lost" aria-labelledby="lost-title" hidden>
+    <div class="card lost-card">
+      <span class="badge-icon">{{ icon('wifi-off') }}</span>
+      <h1 id="lost-title" class="lost-card__title" tabindex="-1">{{ t('host.lost_heading') }}</h1>
+      <p id="lost-text" class="lost-card__text"></p>
+      <a class="btn btn--primary btn--xl" href="/">{{ t('common.home') }}</a>
+    </div>
+  </section>
+
+  <footer id="h-controls" class="h-controls" role="group" aria-label="{{ t('host.controls_label') }}">
+    <button id="h-mute" class="btn btn--ghost mute-btn" type="button" aria-pressed="false">{{ icon('volume', 'icon icon--on') }}{{ icon('volume-x', 'icon icon--off') }}<span>{{ t('host.mute') }}</span></button>
+    <p class="h-controls__hint">{{ t('host.shortcuts') }}</p>
+    <p id="h-msg" class="h-controls__msg" role="status"></p>
+    <button id="h-end" class="btn btn--ghost" type="button">{{ icon('flag') }}<span>{{ t('host.end') }}</span></button>
+    <button id="h-reveal" class="btn btn--secondary" type="button" hidden>{{ icon('eye') }}<span>{{ t('host.reveal') }}</span></button>
+    <button id="h-start" class="btn btn--primary" type="button" disabled>{{ icon('play') }}<span>{{ t('host.start') }}</span></button>
+    <button id="h-next" class="btn btn--primary" type="button" hidden>{{ icon('next') }}<span id="h-next-label">{{ t('host.next') }}</span></button>
+    <a id="h-new" class="btn btn--primary" href="/" hidden>{{ icon('play') }}<span>{{ t('host.new_game') }}</span></a>
+  </footer>
+
+  <dialog id="kick-dialog" class="modal" aria-labelledby="kick-title">
+    <form method="dialog">
+      <h2 id="kick-title" class="modal__title"></h2>
+      <p class="modal__text">{{ t('host.kick_body') }}</p>
+      <div class="modal__actions">
+        <button class="btn btn--ghost" value="cancel" autofocus>{{ t('common.cancel') }}</button>
+        <button class="btn btn--danger" value="confirm">{{ icon('x') }}<span>{{ t('host.kick_confirm') }}</span></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="end-dialog" class="modal" aria-labelledby="end-title">
+    <form method="dialog">
+      <h2 id="end-title" class="modal__title">{{ t('host.end_title') }}</h2>
+      <p class="modal__text">{{ t('host.end_body') }}</p>
+      <div class="modal__actions">
+        <button class="btn btn--ghost" value="cancel" autofocus>{{ t('common.cancel') }}</button>
+        <button class="btn btn--danger" value="confirm">{{ icon('flag') }}<span>{{ t('host.end_confirm') }}</span></button>
+      </div>
+    </form>
+  </dialog>
+
+  <p id="h-live" class="sr-only" aria-live="polite"></p>
+</main>
+{{ svg_templates() }}
+{{ option_template() }}
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/socket.io-client@4.8.4/dist/socket.io.min.js" integrity="sha384-fBrXvbDtHoeKWJ/hcA6M+YGueiDW+h45I7V6F2kD1S8bOkrF9rZYPLVkCR6BLR/1" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/dist/confetti.browser.js" integrity="sha384-bopE5cbMjKUprmGnIRk2UdvCnHImrRLCtNW2uR6oDYqO+o3XWJeuIrWWxDzeDgNW" crossorigin="anonymous"></script>
+<script type="module" src="{{ url_for('static', filename='js/host.js') }}"></script>
+{% endblock %}
