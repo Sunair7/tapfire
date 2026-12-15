@@ -7,7 +7,8 @@ from sqlalchemy.orm import selectinload
 
 from .. import db, limiter, login_manager
 from ..i18n import t
-from ..models import Quiz
+from ..models import GameSession, Quiz
+from ..services.history import host_stats, play_counts
 from ..services.quiz_rules import editor_config, validate_quiz
 
 bp = Blueprint("quiz", __name__)
@@ -45,7 +46,19 @@ def list_quizzes():
         .order_by(Quiz.updated_at.desc(), Quiz.id.desc())
         .options(selectinload(Quiz.questions))  # question_count without a query per quiz
     ).all()
-    return render_template("quiz/list.html", quizzes=quizzes)
+    recent_games = db.session.scalars(
+        select(GameSession)
+        .filter_by(host_id=current_user.id)
+        .order_by(GameSession.ended_at.desc(), GameSession.id.desc())
+        .limit(5)
+    ).all()
+    return render_template(
+        "quiz/list.html",
+        quizzes=quizzes,
+        stats=host_stats(current_user.id),
+        recent_games=recent_games,
+        play_counts=play_counts(current_user.id),
+    )
 
 
 @bp.get("/quizzes/new")
