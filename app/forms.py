@@ -8,6 +8,7 @@ import re
 from email_validator import EmailNotValidError, validate_email
 from flask_wtf import FlaskForm
 from sqlalchemy import func, or_, select
+from werkzeug.security import check_password_hash, generate_password_hash
 from wtforms import BooleanField, PasswordField, StringField, ValidationError
 
 from . import db
@@ -16,6 +17,8 @@ from .models import User
 from .services.moderation import is_blocked
 
 USERNAME_RE = re.compile(r"[A-Za-z0-9_]{3,20}")
+# Checked when no account matches, so a wrong username takes as long as a wrong password.
+DUMMY_HASH = generate_password_hash("tapfire-no-such-user", method="scrypt")
 
 
 def strip(value):
@@ -68,6 +71,8 @@ class LoginForm(FlaskForm):
         user = db.session.scalar(
             select(User).where(or_(func.lower(User.username) == login, User.email == login))
         )
+        if user is None:
+            check_password_hash(DUMMY_HASH, self.password.data or "")
         if user is None or not user.check_password(self.password.data or ""):
             self.form_errors.append(t("auth.error.login_failed"))
             return False
