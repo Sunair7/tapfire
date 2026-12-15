@@ -70,11 +70,15 @@ def host_quiz(quiz_id):
     if quiz is None or quiz.owner_id != current_user.id:
         abort(404)
     # A deep copy: the live game must not change if the quiz is edited mid-game.
-    return _start_game(copy.deepcopy(quiz.to_game_dict()))
+    return _start_game(copy.deepcopy(quiz.to_game_dict()), quiz_id=quiz.id)
 
 
-def _start_game(quiz):
-    game = gs.create_game(quiz, current_app.config["MAX_PLAYERS"], time.monotonic())
+def _start_game(quiz, quiz_id=None):
+    # Logged-in hosts get their games saved to history (docs/CONTRACT.md section 9).
+    host_user_id = current_user.id if current_user.is_authenticated else None
+    game = gs.create_game(
+        quiz, current_app.config["MAX_PLAYERS"], time.monotonic(), host_user_id, quiz_id
+    )
     # A list of [code, token] pairs: session JSON sorts dict keys, so a dict loses the order.
     hosted = session.get("host_tokens")
     hosted = hosted[-(MAX_HOSTED - 1) :] if isinstance(hosted, list) else []

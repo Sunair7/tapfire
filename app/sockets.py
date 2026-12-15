@@ -10,9 +10,10 @@ import time
 from functools import wraps
 
 from flask import request, session
+from flask_login import current_user
 from flask_socketio import disconnect, join_room
 
-from . import socketio
+from . import db, socketio
 from .services import game_state as gs
 from .services import rate_limit as rl
 from .services.game_state import GameError
@@ -149,6 +150,24 @@ def _enter(game, player):
 # ---- host events ----
 
 
+def _game_over(game):
+    """Tell the room, then save the game (players never wait for the database)."""
+    socketio.emit("game_over", game.final, to=room(game.code))
+    record = game.record()
+    if record is None:
+        return  # hosted while logged out, or ended before the first question
+    from .services.history import save_game
+
+    try:
+        saved = save_game(record)
+    except Exception:
+        log.exception("could not save game %s", game.code)
+        db.session.rollback()
+        return
+    game.report_url = f"/history/{saved.id}"
+    socketio.emit("game_saved", {"report_url": game.report_url}, to=host_room(game.code))
+
+
 @socketio.on("host_join")
 @guarded
 def host_join(data):
@@ -187,7 +206,7 @@ def next_question(_data):
     if status == gs.QUESTION:
         _open_question(game, round_)
     else:
-        socketio.emit("game_over", game.final, to=room(game.code))
+        _game_over(game)
     return {"ok": True}
 
 
@@ -196,7 +215,7 @@ def next_question(_data):
 def end(_data):
     game = _host_game()
     game.end(now())
-    socketio.emit("game_over", game.final, to=room(game.code))
+    _game_over(game)
     return {"ok": True}
 
 
@@ -226,7 +245,8 @@ def join(data):
     if gs.lookup_sid(request.sid):
         raise GameError("invalid")  # this socket is already in a game
     game = _lookup(data.get("code"))
-    player = game.add_player(data.get("nickname"), request.sid, now())
+    user_id = current_user.id if current_user.is_authenticated else None
+    player = game.add_player(data.get("nickname"), request.sid, now(), user_id=user_id)
     return _enter(game, player)
 
 
