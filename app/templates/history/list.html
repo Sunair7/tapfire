@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, shape_row, game_row with context %}
+{% block title %}{{ t('history.page_title') }}{% endblock %}
+{% block body_class %}page-history{% endblock %}
+{% block content %}
+<main class="page">
+  <div class="page__head">
+    <h1 class="page__title">{{ t('history.heading') }}</h1>
+  </div>
+
+  {% if page.items %}
+  <ol class="game-list">
+    {% for game in page.items %}{{ game_row(game) }}{% endfor %}
+  </ol>
+
+  {% if page.pages > 1 %}
+  <nav class="pager" aria-label="{{ t('history.pages_label') }}">
+    {% if page.has_prev %}
+    <a class="btn btn--ghost btn--sm pager__prev" href="?page={{ page.prev_num }}" rel="prev">{{ icon('arrow-left') }}<span>{{ t('history.prev') }}</span></a>
+    {% endif %}
+    <p class="pager__status">{{ t('history.page_of', page=page.page, pages=page.pages) }}</p>
+    {% if page.has_next %}
+    <a class="btn btn--ghost btn--sm pager__next" href="?page={{ page.next_num }}" rel="next"><span>{{ t('history.next') }}</span>{{ icon('arrow-right') }}</a>
+    {% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <section class="card empty-state" aria-labelledby="empty-title">
+    {{ shape_row('shape-row--wave') }}
+    <h2 id="empty-title" class="empty-state__title">{{ t('history.empty_heading') }}</h2>
+    <p class="empty-state__text">{{ t('history.empty_text') }}</p>
+    <div class="empty-state__actions">
+      <a class="btn btn--primary btn--xl" href="/quizzes">{{ icon('grid') }}<span>{{ t('history.empty_action') }}</span></a>
+    </div>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}
+{% block scripts %}
+<script type="module" src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

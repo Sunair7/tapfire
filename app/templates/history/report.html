@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, result_options with context %}
+{% block title %}{{ t('report.page_title', title=game.title) }}{% endblock %}
+{% block body_class %}page-report{% endblock %}
+{% block content %}
+{% set s = report.summary %}
+{% if game.started_at and game.ended_at %}
+  {% set secs = (game.ended_at - game.started_at).total_seconds()|int %}
+  {% set mins = (secs + 30) // 60 %}
+  {% if secs < 60 %}{% set duration = t('report.duration_seconds', n=secs) %}
+  {% elif mins < 60 %}{% set duration = t('report.duration_minutes', n=mins) %}
+  {% else %}{% set duration = t('report.duration_hours', h=mins // 60, m=mins % 60) %}{% endif %}
+{% endif %}
+<main class="page page--wide report">
+  <a class="back-link" href="/history">{{ icon('arrow-left') }}<span>{{ t('report.back') }}</span></a>
+
+  <header class="report-head">
+    <h1 class="page__title report-head__title">{{ game.title }}</h1>
+    <ul class="report-meta">
+      <li>{{ icon('calendar') }}<time datetime="{{ game.ended_at.isoformat() }}" data-date>{{ game.ended_at.strftime('%Y-%m-%d %H:%M') }}</time></li>
+      {% if duration %}<li>{{ icon('clock') }}<span>{{ t('report.duration', time=duration) }}</span></li>{% endif %}
+      <li>{{ icon('users') }}<span>{{ t('history.players_one' if s.players == 1 else 'history.players_other', count=s.players) }}</span></li>
+      <li>{{ icon('flag') }}<span>
+        {%- if s.questions_played < s.question_count %}{{ t('history.ended_early', played=s.questions_played, total=s.question_count) }}
+        {%- else %}{{ t('dash.questions_one' if s.question_count == 1 else 'dash.questions_other', count=s.question_count) }}{% endif -%}
+      </span></li>
+    </ul>
+    <div class="report-actions">
+      <a class="btn btn--secondary" href="/history/{{ game.id }}/results.csv" download>{{ icon('download') }}<span>{{ t('report.download_csv') }}</span></a>
+      {% if game.quiz_id is not none %}
+      <form action="/quizzes/{{ game.quiz_id }}/host" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn--primary" type="submit">{{ icon('play') }}<span>{{ t('report.host_again') }}</span></button>
+      </form>
+      {% endif %}
+      <form class="report-actions__delete" action="/history/{{ game.id }}/delete" method="post" data-confirm="delete-dialog">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn--ghost btn--danger-text" type="submit">{{ icon('trash') }}<span>{{ t('report.delete') }}</span></button>
+      </form>
+    </div>
+    {% if game.quiz_id is none %}<p class="hint">{{ t('report.quiz_gone') }}</p>{% endif %}
+  </header>
+
+  <section aria-labelledby="summary-title">
+    <h2 id="summary-title" class="sr-only">{{ t('report.summary_heading') }}</h2>
+    <dl class="stat-tiles">
+      <div class="stat-tile"><dt class="stat-tile__label">{{ t('report.stat_players') }}</dt><dd class="stat-tile__value">{{ '{:,}'.format(s.players) }}</dd></div>
+      <div class="stat-tile"><dt class="stat-tile__label">{{ t('report.stat_avg_score') }}</dt><dd class="stat-tile__value">{{ '{:,}'.format(s.avg_score) }}</dd></div>
+      <div class="stat-tile"><dt class="stat-tile__label">{{ t('report.stat_accuracy') }}</dt><dd class="stat-tile__value">{{ t('report.percent', n=s.accuracy) }}</dd></div>
+    </dl>
+  </section>
+
+  <section class="report-section" aria-labelledby="standings-title">
+    <h2 id="standings-title" class="section-title">{{ t('report.standings_heading') }}</h2>
+    {% if report.standings %}
+    {# Scrolls sideways on narrow phones; focusable so keyboards can scroll it too. #}
+    <div class="table-wrap" role="region" aria-labelledby="standings-title" tabindex="0">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">{{ t('report.col_rank') }}</th>
+            <th scope="col">{{ t('report.col_player') }}</th>
+            <th scope="col" class="num">{{ t('report.col_score') }}</th>
+            <th scope="col" class="num">{{ t('report.col_correct') }}</th>
+            <th scope="col" class="num">{{ t('report.col_accuracy') }}</th>
+            <th scope="col" class="num">{{ t('report.col_time') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in report.standings %}
+          <tr>
+            <td><span class="rank{{ ' rank--first' if p.rank == 1 }}">{{ p.rank }}</span></td>
+            <th scope="row" class="player-cell">
+              <span class="player-cell__name">{{ p.nickname }}</span>
+              {%- if p.has_account %}<span class="acct-tag">{{ icon('user') }}<span>{{ t('report.account') }}</span></span>{% endif %}
+            </th>
+            <td class="num num--strong">{{ '{:,}'.format(p.score) }}</td>
+            <td class="num">{{ t('report.correct_of', correct=p.correct_count, answered=p.answered) }}</td>
+            <td class="num">{{ t('report.percent', n=p.accuracy) }}</td>
+            <td class="num">
+              {%- if p.avg_ms is not none %}{{ t('report.seconds', n='%.1f'|format(p.avg_ms / 1000)) }}
+              {%- else %}<span aria-hidden="true">{{ t('report.none') }}</span><span class="sr-only">{{ t('report.no_answers') }}</span>{% endif -%}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted">{{ t('report.no_players') }}</p>
+    {% endif %}
+  </section>
+
+  <section class="report-section" aria-labelledby="questions-title">
+    <h2 id="questions-title" class="section-title">{{ t('report.questions_heading') }}</h2>
+    <ol class="rq-list">
+      {% for q in report.questions %}
+      {% if q.played is sameas false %}
+      <li class="rq is-unplayed">
+        <details>
+          <summary class="rq__summary">
+            <span class="rq__label"><span>{{ t('report.question_n', n=q.index + 1) }}</span><span class="tag tag--sm">{{ t('report.not_played') }}</span></span>
+            <span class="rq__summary-text">{{ q.text }}</span>
+          </summary>
+          {{ result_options(q, played=false) }}
+        </details>
+      </li>
+      {% else %}
+      {% set hard = q.index == report.hardest %}
+      <li class="card rq{{ ' is-hardest' if hard }}">
+        <h3 class="rq__title">
+          <span class="rq__label">
+            <span>{{ t('report.question_n', n=q.index + 1) }}</span>
+            {%- if hard %}<span class="hard-tag">{{ icon('flag') }}<span>{{ t('report.hardest') }}</span></span>{% endif %}
+          </span>
+          <span class="rq__text">{{ q.text }}</span>
+        </h3>
+        <ul class="rq__stats">
+          <li>{{ icon('check') }}{{ t('report.correct_pct', pct=q.correct_pct) }}</li>
+          <li>{{ icon('clock') }}{{ t('report.avg_time', seconds='%.1f'|format(q.avg_ms / 1000)) if q.avg_ms is not none else t('report.no_answers') }}</li>
+          <li>{{ icon('x') }}{{ t('report.no_answer', count=q.no_answer) }}</li>
+        </ul>
+        {{ result_options(q) }}
+      </li>
+      {% endif %}
+      {% endfor %}
+    </ol>
+  </section>
+
+  <dialog id="delete-dialog" class="modal" aria-labelledby="delete-title">
+    <form method="dialog">
+      <h2 id="delete-title" class="modal__title">{{ t('report.delete_title') }}</h2>
+      <p class="modal__text">{{ t('report.delete_body') }}</p>
+      <div class="modal__actions">
+        <button class="btn btn--ghost" value="cancel" autofocus>{{ t('common.cancel') }}</button>
+        <button class="btn btn--danger" value="confirm">{{ icon('trash') }}<span>{{ t('report.delete_confirm') }}</span></button>
+      </div>
+    </form>
+  </dialog>
+</main>
+{% endblock %}
+{% block scripts %}
+<script type="module" src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

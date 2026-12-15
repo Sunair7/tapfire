@@ -1,4 +1,4 @@
-// "My quizzes": relative "Edited ..." times and the delete confirmation.
+// Site pages (My quizzes, game history, game report): local dates, result bars, delete confirmation.
 import { t, $, confirmDialog } from './common.js';
 
 const lang = document.documentElement.lang || 'en';
@@ -15,20 +15,28 @@ function relative(date) {
   return '';
 }
 
-for (const node of document.querySelectorAll('time[data-relative]')) {
+// <time data-relative> shows "2 days ago" (full date on hover), <time data-date> the full local date.
+// data-key wraps the text in a string with a {time} placeholder.
+for (const node of document.querySelectorAll('time[data-relative], time[data-date]')) {
   const raw = node.getAttribute('datetime');
   // Naive ISO strings from the server are UTC: without a zone, JS would read them as local time.
   const date = new Date(/(Z|[+-]\d\d:?\d\d)$/i.test(raw) ? raw : `${raw}Z`);
   if (Number.isNaN(date.getTime())) continue;
-  node.textContent = t('dash.edited', { time: relative(date) });
-  node.title = full.format(date);
+  const isRelative = 'relative' in node.dataset;
+  const text = isRelative ? relative(date) : full.format(date);
+  node.textContent = node.dataset.key ? t(node.dataset.key, { time: text }) : text;
+  if (isRelative) node.title = full.format(date);
 }
 
-const dialog = $('delete-dialog');
+// Report bars: data-share (0 to 1) becomes the --share width.
+for (const bar of document.querySelectorAll('[data-share]')) bar.style.setProperty('--share', bar.dataset.share);
+
+// Delete forms ask first: data-confirm names the <dialog>, data-confirm-title (optional) sets its heading.
 document.addEventListener('submit', async (e) => {
-  const form = e.target.closest('[data-confirm-delete]');
+  const form = e.target.closest('form[data-confirm]');
   if (!form) return;
   e.preventDefault();
-  $('delete-title').textContent = t('dash.delete_title', { title: form.dataset.title });
+  const dialog = $(form.dataset.confirm);
+  if (form.dataset.confirmTitle) dialog.querySelector('.modal__title').textContent = form.dataset.confirmTitle;
   if (await confirmDialog(dialog)) form.submit();
 });
