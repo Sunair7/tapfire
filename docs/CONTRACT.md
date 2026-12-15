@@ -6,7 +6,8 @@ The single source of truth shared by every part of the code. If code and this fi
 
 | Owner | Files |
 |---|---|
-| Lead | `config.py`, `run.py`, `app/__init__.py`, `app/i18n/__init__.py`, `app/data/**`, `app/services/**`, `app/routes/**`, `app/sockets.py`, `app/models.py`, `app/auth.py`, `scripts/**`, `docs/**`, `requirements*.txt`, `.env.example`, `README.md` |
+| Lead | `run.py`, `app/i18n/__init__.py`, `app/data/**`, `app/services/` (except `quiz_rules.py`), `app/routes/game.py`, `app/sockets.py`, `scripts/simulate_players.py`, `docs/**`, `requirements*.txt`, `README.md` |
+| Backend (Phase 2) | `config.py`, `app/__init__.py`, `app/models.py`, `app/forms.py`, `app/auth.py`, `app/routes/quiz.py`, `app/services/quiz_rules.py`, `migrations/**`, `scripts/seed_data.py`, `.env.example` |
 | Frontend | `app/templates/**`, `app/static/**` (except vendored files in `app/static/js/vendor/`), `app/i18n/en.json` |
 | Tests | `tests/**` |
 
@@ -209,3 +210,108 @@ Phase 1 keeps everything in memory. Tables are created in the phase that first n
 `category` values: General, Science, History, Geography, Sports, Entertainment, Tech, Math, Other.
 
 Live answers stay in memory and are written in one batch at `game_over`.
+
+## 8. Phase 2: accounts and quizzes
+
+### Extensions and config
+
+- `app/__init__.py` defines `db = SQLAlchemy()`, `migrate = Migrate()`, `login_manager = LoginManager()` next to `socketio`, `csrf`, `limiter`.
+- `SQLALCHEMY_DATABASE_URI` comes from `DATABASE_URL`. A `postgres://` or `postgresql://` URL is rewritten to `postgresql+psycopg://`. Without `DATABASE_URL`: SQLite at `<instance folder>/tapfire.db`.
+- `REMEMBER_COOKIE_DURATION` 30 days, `REMEMBER_COOKIE_HTTPONLY`, `REMEMBER_COOKIE_SAMESITE="Lax"`, secure in production. `MAX_CONTENT_LENGTH` 256 KB.
+- Logged-out users who open a login-only page are redirected to `/login?next=<path>`. `next` is followed only if it is a relative path on this site.
+- `.env` sets `FLASK_APP=run.py`, so `flask db upgrade` works.
+
+### Models (`app/models.py`)
+
+| Model | Columns and helpers |
+|---|---|
+| `User` (`UserMixin`) | `id`, `username` (≤20, unique ignoring case), `email` (≤254, stored lowercase, unique), `password_hash`, `xp=0`, `level=1`, `daily_streak=0`, `last_played_on` (date, nullable), `created_at` (UTC). `set_password(pw)`, `check_password(pw)` with Werkzeug scrypt. `quizzes` relationship |
+| `Quiz` | `id`, `owner_id` → users (cascade delete), `title`, `description=""`, `category="General"`, `is_public=False`, `created_at`, `updated_at`. `questions` ordered by `position`, cascade delete-orphan. Property `question_count`. Method `to_game_dict()` returns the same shape as `DEMO_QUIZ`: `{"title", "questions": [{"text", "options", "correct", "time_limit", "points"}]}` |
+| `Question` | `id`, `quiz_id` → quizzes (cascade delete), `position` (0-based), `type="mc"`, `text`, `options` (JSON list of str), `correct` (JSON list of int), `time_limit` (seconds), `points`, `image_url` (nullable, unused yet) |
+
+Phase 2 creates only these three tables, through one Flask-Migrate migration.
+
+### Pages
+
+| Method and path | Template | Context | Notes |
+|---|---|---|---|
+| `GET/POST /signup` | `auth/signup.html` | `form` (fields `username`, `email`, `password`) | On success: logs in, flashes `flash.signed_up`, redirects to `/quizzes`. 10/min per IP on POST |
+| `GET/POST /login` | `auth/login.html` | `form` (fields `login`, `password`, `remember`) | `login` is a username or email. Wrong details → `auth.error.login_failed` as a form-level error (`form.form_errors`). 10/min per IP on POST |
+| `POST /logout` | none | none | CSRF form. Flashes `flash.logged_out`, redirects to `/` |
+| `GET /quizzes` | `quiz/list.html` | `quizzes` (current user's, newest `updated_at` first) | Login required |
+| `GET /quizzes/new` | `quiz/edit.html` | `quiz=None`, `quiz_data=None`, `editor_config` | Login required |
+| `GET /quizzes/<id>/edit` | `quiz/edit.html` | `quiz`, `quiz_data`, `editor_config` | Owner only, else 404 |
+| `POST /quizzes` | JSON | | Create. Body: `QuizData` without ids. 201 `{"ok": true, "id", "edit_url"}` or 400 `{"ok": false, "errors": [QuizError]}` |
+| `POST /quizzes/<id>` | JSON | | Update, owner only (else 404). Body: `QuizData`; questions with an `id` update that question, without one are added, missing ones are deleted. 200 `{"ok": true, "id", "edit_url"}` or 400 |
+| `POST /quizzes/<id>/delete` | none | | Owner only. Flashes `flash.quiz_deleted`, redirects to `/quizzes` |
+| `POST /quizzes/<id>/host` | none | | Lead's `routes/game.py`. Owner only. Copies `quiz.to_game_dict()` into a new live game, redirects to `/host/<code>`. 10/min per IP |
+
+JSON requests send the CSRF token in the `X-CSRFToken` header. `base.html` exposes it as `<meta name="csrf-token" content="{{ csrf_token() }}">`.
+
+```jsonc
+// QuizData (editor <-> server). `quiz_data` in the template is this dict, with ids.
+{"id": 12, "title": "Space Trivia", "description": "", "category": "Science",
+ "questions": [{"id": 40, "text": "Closest star?", "options": ["Sun", "Sirius"],
+                "correct": [0], "time_limit": 20, "points": 1000}]}
+
+// QuizError: `path` points at the bad field, `code` maps to the i18n key quiz.error.<code>
+{"path": "questions.2.options.1", "code": "option_length"}
+
+// editor_config
+{"categories": ["General", "Science", "History", "Geography", "Sports", "Entertainment", "Tech", "Math", "Other"],
+ "time_limits": [5, 10, 15, 20, 30, 45, 60, 90, 120], "points": [500, 1000, 2000],
+ "limits": {"title": [3, 80], "description": [0, 300], "question": [1, 200], "option": [1, 80],
+            "options": [2, 4], "questions": [1, 50]}}
+```
+
+### Quiz rules (`app/services/quiz_rules.py`, pure, no Flask)
+
+`validate_quiz(data, existing_ids=()) -> (clean, errors)`. Strings are trimmed before length checks. Error codes (paths in brackets):
+
+| Code | Rule |
+|---|---|
+| `invalid` | Body or a field has the wrong type, or a question `id` is not one of this quiz's (`existing_ids`) |
+| `title_length` | `title` 3–80 chars |
+| `description_length` | `description` ≤300 |
+| `category_invalid` | not in the category list |
+| `questions_count` | 1–50 questions |
+| `question_length` (`questions.N.text`) | 1–200 |
+| `options_count` (`questions.N.options`) | 2–4 options |
+| `option_length` (`questions.N.options.M`) | 1–80 |
+| `option_duplicate` (`questions.N.options.M`) | same text as an earlier option, ignoring case |
+| `correct_invalid` (`questions.N.correct`) | exactly one valid option index |
+| `time_limit_invalid` | not in the time-limit list |
+| `points_invalid` | not in the points list |
+
+### Account rules
+
+| Field | Rule | Error key |
+|---|---|---|
+| username | 3–20 of `A–Z a–z 0–9 _` | `auth.error.username_format` |
+| | unique ignoring case | `auth.error.username_taken` |
+| | passes `moderation.is_blocked` | `auth.error.username_blocked` |
+| email | valid format (`email-validator`, no DNS check), stored lowercase | `auth.error.email_invalid` |
+| | unique | `auth.error.email_taken` |
+| password | 8–128 chars | `auth.error.password_length` |
+| | not equal to username or email (ignoring case) | `auth.error.password_same` |
+
+### Strings the backend uses (the frontend adds them to `en.json` with this text)
+
+| Key | Text |
+|---|---|
+| `auth.error.username_format` | Use 3 to 20 letters, numbers or underscores. |
+| `auth.error.username_taken` | That username is taken. |
+| `auth.error.username_blocked` | Please pick a different username. |
+| `auth.error.email_invalid` | Enter a valid email address. |
+| `auth.error.email_taken` | An account with that email already exists. |
+| `auth.error.password_length` | Use 8 to 128 characters. |
+| `auth.error.password_same` | Your password can't be your username or email. |
+| `auth.error.login_failed` | Wrong username or password. |
+| `flash.signed_up` | Welcome to Tapfire, {username}! |
+| `flash.logged_in` | Welcome back, {username}. |
+| `flash.logged_out` | You're logged out. |
+| `flash.login_required` | Log in to continue. |
+| `flash.quiz_deleted` | Quiz deleted. |
+| `category.<Name>` | Display name for each category (same as the value in English) |
+
+Flash categories: `success`, `info`, `error`. Messages arrive already translated.
