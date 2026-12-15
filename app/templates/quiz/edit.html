@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, svg_templates with context %}
+{% block title %}{{ t('editor.page_title', title=quiz.title) if quiz else t('editor.page_title_new') }}{% endblock %}
+{% block body_class %}page-editor{% endblock %}
+{% block content %}
+<main id="editor" class="page page--narrow editor">
+  <div class="page__head">
+    <h1 id="editor-heading" class="page__title">{{ t('editor.heading_edit') if quiz else t('editor.heading_new') }}</h1>
+  </div>
+
+  <div id="error-summary" class="error-summary" tabindex="-1" aria-labelledby="error-summary-title" role="group" hidden>
+    <h2 id="error-summary-title" class="error-summary__title">{{ icon('alert') }}<span></span></h2>
+    <ul id="error-summary-list" class="error-summary__list"></ul>
+  </div>
+
+  <section class="card editor-meta" aria-labelledby="meta-title">
+    <h2 id="meta-title" class="sr-only">{{ t('editor.meta_heading') }}</h2>
+    <div class="field">
+      <label class="label" for="quiz-title">{{ t('editor.title_label') }}</label>
+      <input id="quiz-title" class="input" type="text" data-field="title" maxlength="{{ editor_config.limits.title[1] }}" autocomplete="off" placeholder="{{ t('editor.title_placeholder') }}" aria-describedby="quiz-title-err">
+      <div class="field__foot"><p id="quiz-title-err" class="field-error" hidden></p><span class="counter" data-counter="title" aria-hidden="true"></span></div>
+    </div>
+    <div class="field">
+      <label class="label" for="quiz-description">{{ t('editor.description_label') }} <span class="label__opt">{{ t('editor.optional') }}</span></label>
+      <textarea id="quiz-description" class="input textarea" rows="2" data-field="description" maxlength="{{ editor_config.limits.description[1] }}" placeholder="{{ t('editor.description_placeholder') }}" aria-describedby="quiz-description-err"></textarea>
+      <div class="field__foot"><p id="quiz-description-err" class="field-error" hidden></p><span class="counter" data-counter="description" aria-hidden="true"></span></div>
+    </div>
+    <div class="field field--short">
+      <label class="label" for="quiz-category">{{ t('editor.category_label') }}</label>
+      <select id="quiz-category" class="input select" data-field="category" aria-describedby="quiz-category-err">
+        {% for c in editor_config.categories %}<option value="{{ c }}">{{ t('category.' ~ c) }}</option>{% endfor %}
+      </select>
+      <p id="quiz-category-err" class="field-error" hidden></p>
+    </div>
+  </section>
+
+  <h2 class="editor__section-title">{{ t('editor.questions_heading') }}</h2>
+  <ol id="q-list" class="q-list"></ol>
+  <button id="add-question" class="btn btn--secondary btn--xl btn--block add-question" type="button" aria-describedby="questions-err">{{ icon('plus') }}<span>{{ t('editor.add_question') }}</span></button>
+  <p id="questions-err" class="field-error" hidden></p>
+
+  <div class="save-bar">
+    <div class="save-bar__status">
+      <p id="save-status" class="save-status" role="status" aria-live="polite"></p>
+      <a id="login-link" class="save-bar__login" href="/login" target="_blank" rel="noopener" hidden>{{ t('editor.login_link') }}</a>
+      <p id="dirty-flag" class="save-status save-status--dirty" hidden>{{ t('editor.status_unsaved') }}</p>
+    </div>
+    <form id="host-form" method="post"{% if quiz %} action="/quizzes/{{ quiz.id }}/host"{% endif %} hidden>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn--secondary" type="submit">{{ icon('play') }}<span>{{ t('editor.host') }}</span></button>
+    </form>
+    <button id="save-btn" class="btn btn--primary" type="button" aria-keyshortcuts="Control+S Meta+S">{{ icon('save') }}<span>{{ t('editor.save') }}</span></button>
+  </div>
+
+  <dialog id="q-delete-dialog" class="modal" aria-labelledby="q-delete-title">
+    <form method="dialog">
+      <h2 id="q-delete-title" class="modal__title"></h2>
+      <p class="modal__text">{{ t('editor.delete_body') }}</p>
+      <div class="modal__actions">
+        <button class="btn btn--ghost" value="cancel" autofocus>{{ t('common.cancel') }}</button>
+        <button class="btn btn--danger" value="confirm">{{ icon('trash') }}<span>{{ t('editor.delete_confirm') }}</span></button>
+      </div>
+    </form>
+  </dialog>
+
+  <p id="editor-live" class="sr-only" aria-live="polite"></p>
+</main>
+
+{# Cloned by editor.js. Labels and ids are filled in per question. #}
+<template id="tpl-question">
+  <li class="card q-card">
+    <div class="q-card__head">
+      <h3 class="q-card__title" tabindex="-1" data-ref="title"></h3>
+      <div class="q-card__tools">
+        <button class="icon-btn" type="button" data-action="up">{{ icon('arrow-up') }}</button>
+        <button class="icon-btn" type="button" data-action="down">{{ icon('arrow-down') }}</button>
+        <button class="icon-btn" type="button" data-action="duplicate">{{ icon('copy') }}</button>
+        <button class="icon-btn icon-btn--danger" type="button" data-action="delete">{{ icon('trash') }}</button>
+      </div>
+    </div>
+    <p class="field-error" data-ref="card-err" hidden></p>
+    <div class="field">
+      <label class="label" data-ref="text-label">{{ t('editor.question_label') }}</label>
+      <textarea class="input textarea" rows="2" data-field="text" maxlength="{{ editor_config.limits.question[1] }}" placeholder="{{ t('editor.question_placeholder') }}"></textarea>
+      <div class="field__foot"><p class="field-error" data-ref="text-err" hidden></p><span class="counter" data-counter="text" aria-hidden="true"></span></div>
+    </div>
+    <fieldset class="answers" data-ref="answers">
+      <legend class="label">{{ t('editor.answers_label') }} <span class="label__opt">{{ t('editor.answers_hint') }}</span></legend>
+      <ol class="answers__list" data-ref="options"></ol>
+      <button class="btn btn--ghost btn--sm answers__add" type="button" data-action="add-option">{{ icon('plus') }}<span>{{ t('editor.add_option') }}</span></button>
+      <p class="field-error" data-ref="options-err" hidden></p>
+      <p class="field-error" data-ref="correct-err" hidden></p>
+    </fieldset>
+    <div class="q-card__settings">
+      <div class="field">
+        <label class="label" data-ref="time-label">{{ t('editor.time_label') }}</label>
+        <select class="input select" data-field="time_limit">
+          {% for s in editor_config.time_limits %}<option value="{{ s }}">{{ t('editor.seconds', n=s) }}</option>{% endfor %}
+        </select>
+        <p class="field-error" data-ref="time-err" hidden></p>
+      </div>
+      <div class="field">
+        <label class="label" data-ref="points-label">{{ t('editor.points_label') }}</label>
+        <select class="input select" data-field="points">
+          {% set point_keys = {500: 'editor.points_half', 1000: 'editor.points_standard', 2000: 'editor.points_double'} %}
+          {% for p in editor_config.points %}<option value="{{ p }}">{{ t(point_keys[p], points='{:,}'.format(p)) if p in point_keys else p }}</option>{% endfor %}
+        </select>
+        <p class="field-error" data-ref="points-err" hidden></p>
+      </div>
+    </div>
+  </li>
+</template>
+<template id="tpl-answer-row">
+  <li class="answer-row">
+    <span class="shape-tile answer-row__shape" data-ref="shape"></span>
+    <input class="input answer-row__input" type="text" data-field="option" maxlength="{{ editor_config.limits.option[1] }}" autocomplete="off">
+    <label class="correct"><input class="correct__input" type="radio" data-field="correct"><span class="correct__box">{{ icon('check') }}</span></label>
+    <button class="icon-btn answer-row__remove" type="button" data-action="remove-option">{{ icon('x') }}</button>
+    <p class="field-error answer-row__error" data-ref="option-err" hidden></p>
+  </li>
+</template>
+{{ svg_templates() }}
+<script id="quiz-data" type="application/json">{{ quiz_data|tojson }}</script>
+<script id="editor-config" type="application/json">{{ editor_config|tojson }}</script>
+{% endblock %}
+{% block scripts %}
+<script type="module" src="{{ url_for('static', filename='js/editor.js') }}"></script>
+{% endblock %}
