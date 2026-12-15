@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import shape_row, form_field, form_alert with context %}
+{% block title %}{{ t('auth.signup_page_title') }}{% endblock %}
+{% block body_class %}page-auth{% endblock %}
+{% block content %}
+<main class="center-page">
+  <section class="card auth-card" aria-labelledby="auth-title">
+    {{ shape_row('shape-row--small') }}
+    <h1 id="auth-title" class="auth-card__title">{{ t('auth.signup_heading') }}</h1>
+    <p class="auth-card__lead">{{ t('auth.signup_lead') }}</p>
+    {{ form_alert(form) }}
+    {# No action: posts back to this URL with its query string, so ?next= survives. #}
+    <form class="stack" method="post" novalidate>
+      {{ form.csrf_token }}
+      {% set first_error = [form.username, form.email, form.password]|selectattr('errors')|map(attribute='name')|first|default('') %}
+      {{ form_field(form.username, t('auth.username_label'), t('auth.username_hint'), autocomplete='username', autocapitalize='none', spellcheck='false', maxlength=20, focus=first_error == 'username') }}
+      {{ form_field(form.email, t('auth.email_label'), t('auth.email_hint'), type='email', autocomplete='email', autocapitalize='none', spellcheck='false', maxlength=254, focus=first_error == 'email') }}
+      {{ form_field(form.password, t('auth.password_label'), t('auth.password_hint'), toggle=true, autocomplete='new-password', maxlength=128, focus=first_error == 'password') }}
+      <button class="btn btn--primary btn--xl btn--block" type="submit">{{ t('auth.signup_button') }}</button>
+    </form>
+    <p class="auth-card__switch">{{ t('auth.have_account') }} <a href="/login">{{ t('auth.to_login') }}</a></p>
+  </section>
+</main>
+{% endblock %}
