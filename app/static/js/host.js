@@ -15,6 +15,7 @@ const ctl = {
   next: $('h-next'),
   end: $('h-end'),
   home: $('h-new'),
+  report: $('h-report'),
 };
 const RING_LENGTH = 282.74; // 2 * PI * r, r = 45
 
@@ -25,6 +26,8 @@ let lastQuestion = null;  // QuestionPayload of the current round
 let lastResults = null;   // ResultsPayload of the current round
 let prevStandings = null; // standings of the round before, for the leaderboard FLIP
 let seenPlayers = null;   // ids already announced; null until the first lobby render
+let savesHistory = true;  // false: host was logged out, so the game gets no report
+let reportUrl = null;     // set by game_saved or HostState.report_url
 const chips = new Map();
 let stopRing = () => {};
 
@@ -57,6 +60,8 @@ function syncControls() {
     : t(lastResults?.is_last ? 'host.final_results' : 'host.next_question');
   ctl.end.hidden = view === 'final' || view === 'lost';
   ctl.home.hidden = view !== 'final';
+  ctl.report.hidden = view !== 'final' || !reportUrl;
+  $('h-nosave').hidden = view !== 'final' || savesHistory;
 }
 
 function setMsg(text) {
@@ -113,7 +118,10 @@ document.addEventListener('keydown', (e) => {
   } else if (key === 'm') {
     toggleMute();
   } else if (key === 'escape') {
-    if (!ctl.end.hidden && !ctl.end.disabled) ctl.end.click();
+    if (!ctl.end.hidden && !ctl.end.disabled) {
+      e.preventDefault(); // else this same Esc press cancels the dialog it just opened
+      ctl.end.click();
+    }
   }
 });
 
@@ -136,6 +144,8 @@ async function hostJoin() {
 socket.on('connect', hostJoin);
 
 function rebuild(s) {
+  savesHistory = s.saves_history !== false;
+  setReport(s.report_url);
   renderLobby(s.lobby, false);
   if (s.status === 'question' && s.question) showQuestion(s.question, s.answer_count);
   else if (s.status === 'results' && s.results) {
@@ -418,3 +428,14 @@ function showFinal(f) {
 }
 
 socket.on('game_over', (f) => showFinal(f));
+
+// Appears next to "New game" without moving focus off the podium.
+function setReport(url) {
+  if (typeof url === 'string' && url.startsWith('/') && !url.startsWith('//')) {
+    reportUrl = url;
+    ctl.report.href = url;
+  }
+  syncControls();
+}
+
+socket.on('game_saved', (p) => setReport(p?.report_url));
