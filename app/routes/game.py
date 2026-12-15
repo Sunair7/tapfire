@@ -1,5 +1,6 @@
 """Pages: home, create a game, host screen, player screen."""
 
+import copy
 import re
 import socket
 import time
@@ -15,10 +16,12 @@ from flask import (
     session,
     url_for,
 )
+from flask_login import current_user, login_required
 from markupsafe import Markup
 
-from .. import limiter
+from .. import db, limiter
 from ..data.demo_quiz import DEMO_QUIZ
+from ..models import Quiz
 from ..services import game_state as gs
 
 bp = Blueprint("game", __name__)
@@ -56,7 +59,22 @@ def home():
 @bp.post("/host")
 @limiter.limit("10 per minute")
 def host_create():
-    game = gs.create_game(DEMO_QUIZ, current_app.config["MAX_PLAYERS"], time.monotonic())
+    return _start_game(DEMO_QUIZ)
+
+
+@bp.post("/quizzes/<int:quiz_id>/host")
+@login_required
+@limiter.limit("10 per minute")
+def host_quiz(quiz_id):
+    quiz = db.session.get(Quiz, quiz_id)
+    if quiz is None or quiz.owner_id != current_user.id:
+        abort(404)
+    # A deep copy: the live game must not change if the quiz is edited mid-game.
+    return _start_game(copy.deepcopy(quiz.to_game_dict()))
+
+
+def _start_game(quiz):
+    game = gs.create_game(quiz, current_app.config["MAX_PLAYERS"], time.monotonic())
     # A list of [code, token] pairs: session JSON sorts dict keys, so a dict loses the order.
     hosted = session.get("host_tokens")
     hosted = hosted[-(MAX_HOSTED - 1) :] if isinstance(hosted, list) else []
