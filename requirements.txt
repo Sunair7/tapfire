@@ -1,0 +1,16 @@
+Flask
+Flask-SocketIO
+simple-websocket
+Flask-SQLAlchemy
+Flask-Migrate
+Flask-Login
+Flask-WTF
+email-validator
+Flask-Limiter
+limits
+Flask-Talisman
+better-profanity
+python-dotenv
+segno
+gunicorn
+psycopg[binary]
