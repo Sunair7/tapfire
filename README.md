@@ -2,7 +2,7 @@
 
 A live quiz game for a room full of phones. The host puts a join code on the big screen, players join from their phones, answer timed questions, and a leaderboard updates after every round.
 
-**Status:** Phase 3 of 6. Live games, accounts, a quiz editor, and game history: every game you host while logged in is saved with a full report (standings, per-question answers, the hardest question, CSV export). XP, badges and polls come in later phases.
+**Status:** Phase 4 of 6. Live games, accounts, a quiz editor, game history with full reports, and progression: players with an account earn XP, levels, badges and a daily streak, shown on a public profile and a monthly leaderboard. Anonymous players can keep a game's XP by signing up afterwards. Polls come in Phase 5.
 
 Built with Flask, Flask-SocketIO, vanilla JavaScript and plain CSS. No front-end framework, no build step.
 
@@ -20,7 +20,7 @@ python scripts/seed_data.py
 python run.py
 ```
 
-`flask db upgrade` creates the SQLite database in `instance/`. `seed_data.py` adds a `demo` account with three quizzes; it prints the password unless you set `SEED_PASSWORD` in `.env`.
+`flask db upgrade` creates the SQLite database in `instance/`. `seed_data.py` adds a `demo` account with four quizzes, plus 8 demo players (ava, ben, cleo, dmitri, esme, finn, gia, hugo) and 10 games this month so the leaderboard and profiles have something to show. They all share one password, printed once unless you set `SEED_PASSWORD` in `.env`.
 
 The server prints two addresses:
 
@@ -57,6 +57,8 @@ This works with any quiz, including your own: the bots learn each answer when it
 - Scoring: a correct answer earns between half and all of the question's points, depending on speed. A wrong answer earns 0.
 - Live game state is in memory, in one module (`app/services/game_state.py`), so the app runs as a single process.
 - When a game ends, its results are written to the database in one batch (after players see the final screen). The saved game keeps a copy of the quiz, so editing or deleting the quiz later never changes old reports. Only games hosted while logged in are saved.
+- XP: 10 to 20 per correct answer (faster is more), +5 for each answer from the 3rd in a row, +10 for taking part, and +30/+20/+10 for the top 3 when at least 3 played. It never depends on the points a host sets. Level L takes `50 x L x (L - 1)` XP in total. Hosts earn nothing in their own games, and one account can join a game only once.
+- Badges: First Win, On Fire (5 in a row), Speed Demon (3 correct answers under 2 seconds), Perfect Game, Regular (10 games). The rules live in `app/services/progression.py` and nowhere else.
 
 See [docs/CONTRACT.md](docs/CONTRACT.md) for every event, payload and rule, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the diagrams.
 
@@ -66,16 +68,26 @@ See [docs/CONTRACT.md](docs/CONTRACT.md) for every event, payload and rule, and 
 app/
   __init__.py          app factory, extensions, error pages
   sockets.py           Socket.IO events and the question timer
+  models.py            database tables
+  auth.py              sign up, log in, log out
   routes/game.py       home, host and player pages, QR code
+  routes/quiz.py       My quizzes and the quiz editor
+  routes/history.py    game history, reports, CSV export
+  routes/profile.py    profiles, monthly leaderboard, XP claims
   services/
     game_state.py      live games: players, answers, standings
     scoring.py         points for one answer
+    history.py         saving games, reports, XP awards, profile stats
+    progression.py     XP, levels, badges, daily streaks (pure rules)
+    quiz_rules.py      quiz validation for the editor
     moderation.py      nickname rules and profanity filter
     rate_limit.py      limits for Socket.IO events
   data/demo_quiz.py    the built-in quiz
   i18n/en.json         every user-facing string
   templates/           Jinja pages (base, home, host, player, error)
   static/              CSS, JS, logo; ZzFX vendored in js/vendor
+migrations/            database migrations (Flask-Migrate)
+scripts/seed_data.py   demo accounts, quizzes, players and games
 scripts/simulate_players.py   bot players for load tests and demos
 tests/                 pytest suite
 docs/                  contract and architecture
