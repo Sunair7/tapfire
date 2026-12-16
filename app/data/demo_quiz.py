@@ -6,6 +6,7 @@ and one 2000-point question. `correct` holds option indexes.
 
 DEMO_QUIZ = {
     "title": "Tech & Web Trivia",
+    "category": "tech",
     "questions": [
         {
             "text": "What does HTML stand for?",

@@ -8,6 +8,7 @@ Payload shapes follow docs/CONTRACT.md section 3.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import secrets
 import threading
@@ -75,6 +76,7 @@ class Game:
         self.quiz_id = quiz_id
         self.started_at = None  # wall clock, set by start()
         self.report_url = None  # set by the socket layer once the game is saved
+        self.progress: dict[str, dict] = {}  # pid -> `progress` payload, set after the save
         self.host_token = secrets.token_urlsafe(24)
         self.quiz = quiz
         self.questions = quiz["questions"]
@@ -109,6 +111,8 @@ class Game:
                 raise GameError("game_full")
             if any(p.nickname.casefold() == name.casefold() for p in self.players.values()):
                 raise GameError("nickname_taken")
+            if user_id is not None and any(p.user_id == user_id for p in self.players.values()):
+                raise GameError("already_joined")  # one account, one player: XP counts once
             pid = secrets.token_hex(4)
             while pid in self.players:
                 pid = secrets.token_hex(4)
@@ -374,14 +378,20 @@ class Game:
                 "quiz_id": self.quiz_id,
                 "host_user_id": self.host_user_id,
                 "title": self.quiz["title"],
+                "category": self.quiz.get("category"),
                 "questions": [dict(q) for q in self.questions],
                 "questions_played": self.q + 1,
                 "started_at": self.started_at,
                 "ended_at": utcnow(),
                 "players": [
                     {
+                        "pid": p.pid,
                         "nickname": p.nickname,
                         "user_id": p.user_id,
+                        # Lets an anonymous player claim this game's XP after signing up.
+                        "claim_hash": None
+                        if p.user_id is not None
+                        else hashlib.sha256(p.token.encode()).hexdigest(),
                         "score": p.score,
                         "rank": rank,
                         "correct_count": sum(a.correct for a in p.answers.values()),
@@ -417,7 +427,19 @@ class Game:
                 "question": self.question_payload(now) if can_answer else None,
                 "results": self.last_results if self.status == RESULTS else None,
                 "final": self.final if self.status == ENDED else None,
+                "progress": self.progress.get(pid),
             }
+
+    def set_progress(self, payloads):
+        """Keep each player's `progress` ({pid: payload}); returns [(sid, payload)] to send
+        now. Players who are offline get theirs in PlayerState when they rejoin."""
+        with self.lock:
+            self.progress.update(payloads)
+            return [
+                (self.players[pid].sid, payload)
+                for pid, payload in payloads.items()
+                if pid in self.players and self.players[pid].sid
+            ]
 
 
 def is_host(game, hosted):

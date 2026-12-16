@@ -1,5 +1,6 @@
 """Pure game-state tests: every call gets an explicit `now`."""
 
+import hashlib
 import re
 
 import pytest
@@ -49,7 +50,9 @@ HOST_KEYS = {
     "results",
     "final",
 }
-PLAYER_KEYS = {"status", "q", "total", "score", "answered", "question", "results", "final"}
+PLAYER_KEYS = {
+    "status", "q", "total", "score", "answered", "question", "results", "final", "progress",
+}  # fmt: skip
 
 
 def new_game(max_players=60):
@@ -578,6 +581,7 @@ def test_player_state_in_every_status():
         "question": None,
         "results": None,
         "final": None,
+        "progress": None,
     }
 
     g.start(T0)
@@ -715,6 +719,30 @@ def test_record_after_host_ends_early():
     assert first["correct_count"] == 1 and first["first_q"] == 0
     assert (second["nickname"], second["rank"], second["user_id"]) == ("Bob", 2, None)
     assert second["answers"][0]["correct"] is False and second["score"] == 0
+    assert (first["pid"], second["pid"]) == (ana.pid, bob.pid)
+    assert first["claim_hash"] is None  # linked players have nothing to claim
+    assert second["claim_hash"] == hashlib.sha256(bob.token.encode()).hexdigest()
+    assert rec["category"] is None  # the test quiz has none
+
+
+def test_one_account_joins_a_game_once():
+    g = hosted_game()
+    g.add_player("Ana", "s0", 1.0, user_id=42)
+    with pytest.raises(GameError) as err:
+        g.add_player("Ana2", "s1", 1.0, user_id=42)
+    assert err.value.code == "already_joined"
+    g.add_player("Bob", "s2", 1.0)  # anonymous players are not limited
+    g.add_player("Cyd", "s3", 1.0)
+
+
+def test_progress_is_sent_to_online_players_and_kept_for_rejoins():
+    g = hosted_game()
+    ana = g.add_player("Ana", "s0", 1.0)
+    bob = g.add_player("Bob", "s1", 1.0)
+    g.disconnect(bob.pid, "s1")
+    out = g.set_progress({ana.pid: {"xp_earned": 5}, bob.pid: {"xp_earned": 7}})
+    assert out == [("s0", {"xp_earned": 5})]
+    assert g.player_state(bob.pid, 2.0)["progress"] == {"xp_earned": 7}
 
 
 def test_record_keeps_late_joiners_first_question_and_drops_kicked_players():

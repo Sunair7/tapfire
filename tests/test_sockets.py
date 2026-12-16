@@ -38,7 +38,9 @@ HOST_STATE_KEYS = {
     "results",
     "final",
 }
-PLAYER_STATE_KEYS = {"status", "q", "total", "score", "answered", "question", "results", "final"}
+PLAYER_STATE_KEYS = {
+    "status", "q", "total", "score", "answered", "question", "results", "final", "progress",
+}  # fmt: skip
 NAMES = ["Ana", "Bob", "Cyd"]
 
 
