@@ -435,7 +435,9 @@ Decided by the lead while the user was away (2026-12-16); the user reviews them 
 3. One account can be in a game only once. A second join from the same account is refused (`already_joined`).
 4. Anonymous players in a saved game see the XP they earned and can keep it: signing up or logging in within 24 hours of the game adds it to the account (a "claim").
 5. Daily streaks count UTC days. Playing on consecutive days adds 1; a missed day resets to 1.
-6. Profiles (`/u/<username>`) and the monthly leaderboard are public. They show a username, level, title, XP, badges and game stats, never an email. Months are UTC calendar months.
+6. Profiles (`/u/<username>`) and the monthly leaderboard are public. They show a username, level, title, XP, badges and game stats, never an email. Months are UTC calendar months. Recent game titles show only on your own profile (they can come from other hosts' private quizzes).
+7. Deleting a report hides it from the host (`game_sessions.host_deleted_at`); the rows stay, because players' XP, stats and leaderboard places come from them. This replaces the Phase 3 hard delete.
+8. A game counts for a player (streak, Regular badge, profile stats) only if they answered at least one question.
 
 ### Rules (`app/services/progression.py`, lead, pure: no Flask, no database)
 
@@ -470,7 +472,7 @@ All functions take plain values or GameRecord player dicts (section 9) and are t
 
 **Daily streak** (`next_streak(streak, last_played_on, day)` returns `(streak, last_played_on)`): same day: unchanged; the day after `last_played_on`: +1; later, or never played: 1; a day before `last_played_on` (an old claim): unchanged. Pages show 0 when `last_played_on` is before yesterday (`current_streak(streak, last_played_on, today)`).
 
-A **counted game** for a user is a saved game they played with their account, that they did not host.
+A **counted game** for a user is a saved game they played with their account, did not host, and answered at least one question in (`xp_earned > 0`, since taking part alone earns XP).
 
 ### Live game additions (lead)
 
@@ -478,7 +480,7 @@ A **counted game** for a user is a saved game they played with their account, th
 - GameRecord players gain `"pid"` (live player id; not stored) and `"claim_hash"` (sha256 hex of the player's rejoin token, for anonymous players only; `null` for linked players). GameRecord gains `"category"` (the quiz's category id, `null` for the demo).
 - `Quiz.to_game_dict()` gains `"category"`; `DEMO_QUIZ` gets `"category": "tech"`.
 - After a successful save, each player's socket gets `progress` (below). The same payload is kept on the game and is also returned in PlayerState as `"progress"` (null until then), so a phone that reconnects after the game still sees it.
-- When the game is not saved because the host was logged out, logged-in players get `progress` with `reason: "not_saved"`.
+- When the game is not saved (the host was logged out, or the save failed), logged-in players get `progress` with `reason: "not_saved"`.
 
 New error code: `already_joined` (a join from an account that is already a player in this game).
 
@@ -499,7 +501,8 @@ New error code: `already_joined` (a join from an account that is already a playe
 
 - `users`: no new columns. The existing `xp`, `level`, `daily_streak`, `last_played_on` are used as they are. `level` always equals `level_info(xp)["level"]`.
 - `game_sessions`: add `category` (string 20, nullable), filled from the record.
-- `participants`: `xp_earned` is filled for every player, anonymous ones too (0 for a host's own account). Add `claim_hash` (string 64, nullable, indexed); set to null once claimed.
+- `participants`: `xp_earned` is filled for every player, anonymous ones too (0 for a host's own account). Add `claim_hash` (string 64, nullable, indexed); set to null once claimed. Unique index `(session_id, user_id)` where `user_id` is not null: one seat per account per game.
+- `game_sessions`: add `host_deleted_at` (UTC, nullable). Host pages (`/history`, reports, CSV, dashboard stats, play counts, recent games) skip rows where it is set.
 - `badges` (id, code unique string 20, position int) holds one row per `BADGES` code, inserted by the migration. Names and descriptions live in `en.json`, not the table (section 7's name/description/icon columns are dropped).
 - `user_badges` (id, user_id → users ON DELETE CASCADE, badge_id → badges, game_session_id → game_sessions ON DELETE SET NULL nullable, awarded_at UTC), unique (user_id, badge_id).
 - Index `game_sessions (host_id, ended_at)` for `/history` (Phase 3 review note).
@@ -518,7 +521,7 @@ New error code: `already_joined` (a join from an account that is already a playe
 | `GET /u/<username>` (case-insensitive, public, 404 if unknown) | `profile/show.html` | `user`, `level` (LevelInfo), `streak` (current_streak), `stats` (profile_stats), `badges` (list of `{code, earned_at or null}` in BADGES order), `is_me` |
 | `GET /profile` (login required) | none | Redirect to the user's `/u/<username>` |
 | `GET /leaderboard` (public) | `profile/leaderboard.html` | `rows` (monthly_leaderboard for the current UTC month), `month` (date of the 1st), `me` (`{rank, xp}` for the logged-in user if they are not in `rows`, else null) |
-| `POST /claim` (CSRF, 10 per minute) | none | Body `token`. Logged in: claims now, flashes, redirects to `/profile`. Logged out: keeps the token in the session (`claim`), redirects to `/signup`. Signup and login, on success, claim a pending token and flash the result |
+| `POST /claim` (CSRF, 30 per minute) | none | Body `token`. Logged in: claims now, flashes, redirects to `/profile`. Logged out: keeps the token in the session (`claim`), redirects to `/signup`. Signup and login, on success, claim a pending token and flash the result |
 
 The signup page shows `auth.claim_pending` with the XP when a pending claim is valid (context `claim_xp`, else null).
 
@@ -529,6 +532,7 @@ The site header shows the logged-in user's level (`Lv 6`) linking to `/profile`,
 - `reason` null: XP earned, a bar filling from `before` to `after` (wrapping through each level-up), a level-up moment with the new title, then one popup per new badge, then the daily streak.
 - `reason` "anonymous": "You earned N XP. Sign up to keep it." with a button that POSTs `token` (the rejoin token the page already stores) and `csrf_token` to `/claim`. With no `progress` (game not saved) a logged-out player sees "Sign up to earn XP and badges" linking to `/signup`.
 - "own_game": "You hosted this game, so it doesn't count for XP." "not_saved": "This game wasn't saved, so it doesn't count for XP."
+- A claimable token is also kept in `localStorage` (`tapfire.claim`, 24 hours), so a reload doesn't lose it: the join screen offers "Keep my XP" until it is used or expires. Logging out clears a pending claim from the session.
 - Reduced motion: no fill animation or popups; show the final values and badges as a list.
 
 ### Strings the backend uses
