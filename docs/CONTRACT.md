@@ -73,6 +73,8 @@ The server identifies the sender by socket, never by an id in the payload. Host 
 | `game_over` | `game:<code>` | `GameOverPayload` |
 | `kicked` | that player's socket | `{}`. The server then disconnects it; the token stops working |
 | `game_saved` | `host:<code>` | `{"report_url": "/history/12"}`. Sent after `game_over` once the results are in the database (Phase 3). Never sent for games that are not saved |
+| `poll_votes` | `host:<code>` | `{"q": 2, "counts": [3, 5, 0, 1]}`. Phase 5: sent after each vote on an open **poll** question, so the big screen shows live bars. Never sent for quiz questions |
+| `progress` | that player's socket | Phase 4, see section 10 |
 
 A successful `rejoin` disconnects any older socket of the same player (another tab, or a half-dead connection), so only one socket speaks for a player.
 
@@ -549,3 +551,72 @@ The site header shows the logged-in user's level (`Lv 6`) linking to `/profile`,
 | `badge.speed_demon.name` / `.desc` | Speed Demon / Answer 3 questions right in under 2 seconds each in one game. |
 | `badge.perfect_game.name` / `.desc` | Perfect Game / Get every question right in a game of 5 or more. |
 | `badge.games_10.name` / `.desc` | Regular / Play 10 games. |
+
+## 11. Phase 5: polls and quiz analytics
+
+Decided by the lead while the user was away (2026-12-17); the user reviews them after the phase.
+
+1. Each question is a **quiz question** (`"type": "mc"`, one right answer, as before) or a **poll** (`"type": "poll"`, no right answer). A quiz can mix both. A quiz made only of polls is a poll: no scores, no podium, no XP.
+2. A poll vote earns 0 points and is neither right nor wrong. Polls give no XP, never break or extend an answer streak, and are left out of every accuracy figure, the hardest question, and badges.
+3. While a poll is open, the host screen shows live bars (`poll_votes`). Players see the bars when the poll closes. Quiz questions keep their counts hidden until results, as before.
+4. After a poll's results, Next goes straight to the next question (no leaderboard). A poll-only game ends on a thank-you screen instead of the podium.
+5. Hosts get a per-quiz analytics page across every saved game of that quiz: plays, players, accuracy, and per-question results (hardest questions first in importance, poll votes as bars). Deleted reports are left out.
+6. Reconnection was built in Phase 1 (rejoin token, `host_join`, the reconnecting banner). Phase 5 only makes a reconnecting host get the live poll bars back (`HostState.votes`).
+
+### Questions (editor QuizData, `Quiz.to_game_dict()`, GameRecord snapshot)
+
+Every question gains `"type"`: `"mc"` or `"poll"`. A poll has `"correct": null` and `"points": 0`. `QUESTION_FIELDS` gains `type`; `DEMO_QUIZ` questions are `mc` (a missing `type` means `mc` everywhere).
+
+`quiz_rules.validate_quiz`: `type` must be `"mc"` or `"poll"` (missing means `"mc"`), else error `type_invalid`. For a poll, `correct` and `points` are ignored and stored as `null` and `0`; options and time limits follow the usual rules.
+
+### Live game (lead, `game_state.py` / `sockets.py`)
+
+- `question` payload gains `"type"`; a poll's `points` is 0.
+- A poll vote is stored as `Answer(choice, correct=False, time_ms, points=0)`; one vote per player, late votes rejected, as for answers.
+- After each accepted poll vote the host gets `poll_votes` (above), as well as `answer_count`.
+- `results` for a poll: `"correct": null`; `counts`, `standings` as usual (scores unchanged).
+- `HostState` gains `"votes"`: the poll's counts while a poll is open, else null.
+- `GameOverPayload` gains `"poll_only": true|false` (true when every played question was a poll).
+
+### Progression (lead, `progression.py`)
+
+- Only `mc` questions count. `xp_for` and the streak skip polls; "taking part" needs an answer to a quiz question.
+- `game_badges(player, questions, questions_played, player_count)` (new `questions` argument): `perfect_game` needs at least 5 quiz questions played, from the first, all right; `streak_5` and `speed_demon` count quiz questions only.
+
+### Models and service (backend)
+
+- `participants.answerable` (int, not null): quiz questions this player could answer (from `first_question` to the last played, polls left out). The migration backfills `questions_played - first_question` (older games had no polls).
+- Reports (`build_report`): each question gains `"type"`; a poll's `correct_pct` is null and it never counts as hardest. Player and summary accuracy use quiz questions only. CSV likewise.
+- `profile_stats` accuracy and best categories divide by `answerable`.
+- `quiz_stats(quiz)` for the analytics page:
+
+```
+{"games": 4, "players": 37, "accuracy": 68|null, "last_played": datetime|null,
+ "hardest": [question ids, lowest correct_pct first, up to 3, quiz questions with answers only],
+ "questions": [{"id", "type", "text", "options", "answers": 41, "correct_pct": 55|null,
+                "avg_ms": 6200|null,
+                "votes": [12, 3, 0]|null}]}   // polls only: counts per current option, from games whose
+                                              // saved copy had the same options in the same order
+```
+Counted over the owner's saved games of this quiz that are not deleted (`host_deleted_at` null), matching answers by `question_id`, so edits that keep a question keep its numbers. `questions` follows the quiz's current order.
+
+### Pages
+
+| Method and path | Template | Context |
+|---|---|---|
+| `GET /quizzes/<id>/stats` (owner only, else 404) | `quiz/stats.html` | `quiz`, `stats` (quiz_stats) |
+
+My quizzes links each played quiz to its stats page.
+
+### Screens (frontend)
+
+- Editor: each question has a Quiz question / Poll switch. A poll hides the right-answer picker and the points.
+- Host: a poll shows a "Poll" tag and bars that grow as `poll_votes` arrive. Its results show the bars with no right answer marked; Next skips the leaderboard. `poll_only` final: a thank-you screen with how many took part.
+- Player: a poll says "Vote" and shows no points; after voting, "Vote counted"; its results show the bars with the player's pick marked, and no right/wrong or points. `poll_only` final: "Thanks for voting!".
+- Report and analytics pages: polls get a "Poll" tag and vote bars, no correct %.
+
+### Strings the backend uses
+
+| Key | Text |
+|---|---|
+| `quiz.error.type_invalid` | Choose a quiz question or a poll. |
