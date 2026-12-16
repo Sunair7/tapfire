@@ -1,4 +1,4 @@
-// Site pages (My quizzes, game history, game report): local dates, result bars, delete confirmation.
+// Site pages (My quizzes, game history, game report, profile): local dates, result bars, delete confirmation.
 import { t, $, confirmDialog } from './common.js';
 
 const lang = document.documentElement.lang || 'en';

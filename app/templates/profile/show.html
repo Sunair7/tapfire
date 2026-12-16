@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, medal with context %}
+{% block title %}{{ t('profile.page_title', username=user.username) }}{% endblock %}
+{% block body_class %}page-profile{% endblock %}
+{% block content %}
+{# Public page: username, level, badges and game stats only. Never the email. #}
+{% set next_level = level.level + 1 %}
+{% set into = '{:,}'.format(level.into) %}
+{% set needed = '{:,}'.format(level.needed) %}
+{% set earned = badges|selectattr('earned_at')|list|length %}
+<main class="page profile">
+  <header class="card profile-hero">
+    <div class="profile-hero__id">
+      <span class="avatar" aria-hidden="true">{{ user.username[:1]|upper }}</span>
+      <div class="profile-hero__names">
+        <h1 class="profile-hero__name">{{ user.username }}</h1>
+        <p class="profile-hero__title">
+          <span class="lv-chip lv-chip--lg">{{ t('profile.level', level=level.level) }}</span>
+          <span>{{ t('level.title.' ~ level.title) }}</span>
+          {%- if is_me %}<span class="tag tag--sm">{{ t('profile.you') }}</span>{% endif %}
+        </p>
+      </div>
+    </div>
+    <div class="xp-meter">
+      <p class="xp-meter__head">
+        <span id="xp-label" class="xp-meter__label">{{ t('profile.xp_label', level=next_level) }}</span>
+        <span class="xp-meter__count">{{ t('profile.xp_progress', into=into, needed=needed) }}</span>
+      </p>
+      <div class="xp-bar" role="progressbar" aria-labelledby="xp-label" aria-valuemin="0" aria-valuemax="{{ level.needed }}" aria-valuenow="{{ level.into }}" aria-valuetext="{{ t('profile.xp_valuetext', into=into, needed=needed, level=next_level) }}">
+        <span class="xp-bar__fill" data-share="{{ '%.3f'|format(level.into / level.needed if level.needed else 1) }}"></span>
+      </div>
+      <p class="xp-meter__total">{{ t('profile.xp_total', xp='{:,}'.format(level.xp)) }}</p>
+    </div>
+    <p class="streak{{ ' is-active' if streak }}">{{ icon('flame') }}<span>{{ t('profile.streak', count=streak) if streak else t('profile.streak_none') }}</span></p>
+  </header>
+
+  <section aria-labelledby="stats-title">
+    <h2 id="stats-title" class="sr-only">{{ t('profile.stats_heading') }}</h2>
+    <dl class="stat-tiles">
+      <div class="stat-tile"><dt class="stat-tile__label">{{ t('profile.stat_games') }}</dt><dd class="stat-tile__value">{{ '{:,}'.format(stats.games) }}</dd></div>
+      <div class="stat-tile"><dt class="stat-tile__label">{{ t('profile.stat_wins') }}</dt><dd class="stat-tile__value">{{ '{:,}'.format(stats.wins) }}</dd></div>
+      <div class="stat-tile"><dt class="stat-tile__label">{{ t('profile.stat_accuracy') }}</dt><dd class="stat-tile__value">{{ t('report.percent', n=stats.accuracy) if stats.accuracy is not none else t('report.none') }}</dd></div>
+    </dl>
+  </section>
+
+  <section aria-labelledby="badges-title">
+    <div class="section-head">
+      <h2 id="badges-title" class="section-title">{{ t('profile.badges_heading') }}</h2>
+      <p class="muted">{{ t('profile.badges_count', earned=earned, total=badges|length) }}</p>
+    </div>
+    <ul class="badge-grid">
+      {% for b in badges %}
+      <li class="badge-card {{ 'is-earned' if b.earned_at else 'is-locked' }}">
+        {{ medal(b.code) }}
+        <div class="badge-card__body">
+          <h3 class="badge-card__name">{{ t('badge.' ~ b.code ~ '.name') }}</h3>
+          <p class="badge-card__desc">{{ t('badge.' ~ b.code ~ '.desc') }}</p>
+          {%- if b.earned_at %}
+          <p class="badge-card__state">{{ icon('check') }}<time datetime="{{ b.earned_at.isoformat() }}" data-relative data-key="profile.badge_earned">{{ t('profile.badge_earned', time=b.earned_at.strftime('%Y-%m-%d')) }}</time></p>
+          {%- else %}
+          <p class="badge-card__state">{{ icon('lock') }}<span>{{ t('profile.badge_locked') }}</span></p>
+          {%- endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <div class="profile-cols">
+    <section aria-labelledby="cats-title">
+      <h2 id="cats-title" class="section-title profile-cols__title">{{ t('profile.categories_heading') }}</h2>
+      {% if stats.best_categories %}
+      <ol class="cat-list">
+        {% for c in stats.best_categories %}
+        <li class="cat-row">
+          <span class="cat-row__name">{{ t('category.' ~ c.category) }}</span>
+          <span class="cat-row__pct">{{ t('report.percent', n=c.accuracy) }}</span>
+          <span class="rq-bar" aria-hidden="true"><span class="rq-bar__fill" data-share="{{ '%.3f'|format(c.accuracy / 100) }}"></span></span>
+          <span class="cat-row__meta">{{ t('profile.category_questions', count='{:,}'.format(c.questions)) }}</span>
+        </li>
+        {% endfor %}
+      </ol>
+      {% else %}
+      <p class="empty-note">{{ t('profile.categories_empty') }}</p>
+      {% endif %}
+    </section>
+
+    <section aria-labelledby="recent-title">
+      <h2 id="recent-title" class="section-title profile-cols__title">{{ t('profile.recent_heading') }}</h2>
+      {% if stats.recent %}
+      <ol class="game-list">
+        {% for g in stats.recent %}
+        <li class="game-row game-row--static">
+          <div class="game-row__main">
+            <p class="game-row__title">{{ g.title }}</p>
+            <p class="game-row__meta">
+              <span>{{ icon('calendar') }}<time datetime="{{ g.ended_at.isoformat() }}" data-relative>{{ g.ended_at.strftime('%Y-%m-%d') }}</time></span>
+              <span>{{ icon('crown' if g.rank == 1 else 'flag') }}{{ t('player.rank_of', rank=g.rank, count=g.player_count) }}</span>
+            </p>
+          </div>
+          <p class="game-row__winner">
+            <span class="game-row__score">{{ t('history.points', score='{:,}'.format(g.score)) }}</span>
+            <span class="xp-tag">{{ t('profile.xp_earned', xp='{:,}'.format(g.xp_earned)) }}</span>
+          </p>
+        </li>
+        {% endfor %}
+      </ol>
+      {% elif is_me %}
+      <div class="empty-note">
+        <p>{{ t('profile.recent_empty_me') }}</p>
+        <a class="btn btn--primary btn--sm" href="/play">{{ icon('play') }}<span>{{ t('profile.join_game') }}</span></a>
+      </div>
+      {% else %}
+      <p class="empty-note">{{ t('profile.recent_empty') }}</p>
+      {% endif %}
+    </section>
+  </div>
+</main>
+{% endblock %}
+{% block scripts %}
+<script type="module" src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

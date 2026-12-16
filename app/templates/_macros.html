@@ -43,7 +43,25 @@
 {%- elif name == 'download' %}<path d="M12 3.5v12"/><path d="m6.5 10 5.5 5.5 5.5-5.5"/><path d="M4 20.5h16"/>
 {%- elif name == 'arrow-left' %}<path d="M19 12H5"/><path d="m11.5 5.5-6.5 6.5 6.5 6.5"/>
 {%- elif name == 'arrow-right' %}<path d="M5 12h14"/><path d="m12.5 5.5 6.5 6.5-6.5 6.5"/>
+{%- elif name == 'lock' %}<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>
+{%- elif name == 'trophy' %}<path d="M7 3.5h10v5.5a5 5 0 0 1-10 0z"/><path d="M7 5.5H4.5a3 3 0 0 0 3 4.4"/><path d="M17 5.5h2.5a3 3 0 0 1-3 4.4"/><path d="M12 14v3.5"/><path d="M8 20.5h8"/><path d="M9.5 17.5h5v3h-5z"/>
+{%- elif name == 'flame' %}<path d="M12 21.5c-3.9 0-7-2.9-7-6.8 0-3.6 2.5-5.6 3.8-8 .6 1.5 1.3 2.6 2.5 3.4.5-3.1 1.7-5.6 3.8-7.6.5 3.6 4.9 6.4 4.9 12.2 0 3.9-3.1 6.8-8 6.8z"/><path d="M12 21.5a2.8 2.8 0 0 1-2.8-2.8c0-1.7 1.3-2.7 2.2-4.2.6.9 1 1.5 1.3 2.4.6-.4 1-1 1.3-1.7.6.8.8 1.8.8 3.5a2.8 2.8 0 0 1-2.8 2.8z"/>
+{%- elif name == 'bolt' %}<path d="M13.5 2.5 4.5 13.5h7l-1 8 9-11h-7z"/>
+{%- elif name == 'star' %}<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/>
+{%- elif name == 'medal' %}<circle cx="12" cy="15" r="5.5"/><path d="M8.6 10.7 5.5 3h4l2.5 6.2"/><path d="m15.4 10.7 3.1-7.7h-4l-1.1 2.8"/><path d="m10.2 15 1.3 1.3 2.4-2.6"/>
 {%- endif %}</svg>
+{%- endmacro %}
+
+{# Badge medal: each badge code has its own icon and colour (codes: docs/CONTRACT.md section 10).
+   Lit by default; .is-locked on an ancestor dims it. #}
+{% macro medal(code, cls='medal') -%}
+{%- set art = {'first_win': 'trophy', 'streak_5': 'flame', 'speed_demon': 'bolt', 'perfect_game': 'star', 'games_10': 'medal'} -%}
+<span class="{{ cls }} medal--{{ code }}" data-badge="{{ code }}" aria-hidden="true">{{ icon(art.get(code, 'medal')) }}</span>
+{%- endmacro %}
+
+{# Cloned by the player page for new-badge popups and lists. #}
+{% macro badge_templates() -%}
+<template id="tpl-badges">{% for code in ['first_win', 'streak_5', 'speed_demon', 'perfect_game', 'games_10'] %}{{ medal(code) }}{% endfor %}</template>
 {%- endmacro %}
 
 {# Cloned by JS: shapes for answers, icons for state badges. #}

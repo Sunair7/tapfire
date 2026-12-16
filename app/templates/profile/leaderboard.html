@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, shape_row with context %}
+{% block title %}{{ t('leaderboard.page_title') }}{% endblock %}
+{% block body_class %}page-leaderboard{% endblock %}
+{% block content %}
+{% set month_name = month.strftime('%B %Y') %}
+{% set my_id = current_user.id if current_user.is_authenticated else none %}
+<main class="page page--narrow">
+  <header class="lb-head">
+    <h1 class="page__title">{{ t('leaderboard.heading') }}</h1>
+    <p class="lb-head__month">{{ icon('calendar') }}<span>{{ month_name }}</span></p>
+    <p class="muted">{{ t('leaderboard.lead') }}</p>
+  </header>
+
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="data-table lb-table">
+      <caption class="sr-only">{{ t('leaderboard.table_label', month=month_name) }}</caption>
+      <thead>
+        <tr>
+          <th scope="col">{{ t('leaderboard.col_rank') }}</th>
+          <th scope="col">{{ t('leaderboard.col_player') }}</th>
+          <th scope="col" class="num">{{ t('leaderboard.col_xp') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}{% set mine = r.user_id == my_id %}
+        <tr{% if mine %} class="is-me"{% endif %}>
+          <td><span class="rank{{ ' rank--first' if r.rank == 1 }}">{{ r.rank }}</span></td>
+          <th scope="row" class="lb-player">
+            <a class="lb-player__name" href="/u/{{ r.username|urlencode }}">{{ r.username }}</a>
+            {%- if mine %}<span class="tag tag--sm">{{ t('leaderboard.you') }}</span>{% endif %}
+            <span class="lb-player__level">{{ t('leaderboard.level_title', level=r.level, title=t('level.title.' ~ r.title)) }}</span>
+          </th>
+          <td class="num num--strong">{{ '{:,}'.format(r.xp) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% if me %}
+      <tbody class="lb-me">
+        <tr class="is-me">
+          <td><span class="rank">{{ me.rank }}</span></td>
+          <th scope="row" class="lb-player">
+            <a class="lb-player__name" href="/profile">{{ current_user.username }}</a><span class="tag tag--sm">{{ t('leaderboard.your_position') }}</span>
+            <span class="lb-player__level">{{ t('nav.level', level=current_user.level) }}</span>
+          </th>
+          <td class="num num--strong">{{ '{:,}'.format(me.xp) }}</td>
+        </tr>
+      </tbody>
+      {% endif %}
+    </table>
+  </div>
+  {% if not current_user.is_authenticated %}
+  <p class="lb-note">{{ icon('info') }}<span>{{ t('leaderboard.signup_prompt') }} <a href="/signup">{{ t('leaderboard.signup_link') }}</a></span></p>
+  {% elif not me and my_id not in rows|map(attribute='user_id')|list %}
+  <p class="lb-note">{{ icon('info') }}<span>{{ t('leaderboard.not_ranked') }}</span></p>
+  {% endif %}
+  {% else %}
+  <section class="card empty-state" aria-labelledby="empty-title">
+    {{ shape_row('shape-row--wave') }}
+    <h2 id="empty-title" class="empty-state__title">{{ t('leaderboard.empty_heading') }}</h2>
+    <p class="empty-state__text">{{ t('leaderboard.empty_text') }}</p>
+    <div class="empty-state__actions">
+      <a class="btn btn--primary btn--xl" href="/play">{{ icon('play') }}<span>{{ t('leaderboard.join_game') }}</span></a>
+      {% if not current_user.is_authenticated %}
+      <a class="btn btn--secondary btn--xl" href="/signup">{{ t('leaderboard.signup_link') }}</a>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}
