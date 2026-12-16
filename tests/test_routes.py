@@ -151,3 +151,33 @@ def test_en_json_has_every_error_key():
     ]
     missing = [k for k in needed if not isinstance(strings.get(k), str) or not strings[k].strip()]
     assert missing == []
+
+
+def test_every_literal_t_key_exists():
+    strings = json.loads((ROOT / "app" / "i18n" / "en.json").read_text(encoding="utf-8"))
+    paths = [*(ROOT / "app" / "templates").rglob("*.html"), *(ROOT / "app").rglob("*.py")]
+    paths += (ROOT / "app" / "static" / "js").glob("*.js")
+    missing = set()
+    for path in paths:
+        source = path.read_text(encoding="utf-8")
+        # t('key') and t("key"); a key ending in "." is a prefix joined with ~ in Jinja.
+        for key in re.findall(r"""\bt\(\s*['"]([a-z0-9_.]+)['"]""", source):
+            if not key.endswith(".") and key not in strings:
+                missing.add(f"{path.name}: {key}")
+    assert missing == set()
+
+
+def test_phase_4_strings_match_the_contract():
+    from app.services.progression import BADGES, TITLES
+
+    strings = json.loads((ROOT / "app" / "i18n" / "en.json").read_text(encoding="utf-8"))
+    text = (ROOT / "docs" / "CONTRACT.md").read_text(encoding="utf-8")
+    section = text.split("## 10.", 1)[1].split("### Strings the backend uses", 1)[1]
+    rows = dict(re.findall(r"^\| `([a-z_.]+)` \| (.+?) \|$", section, re.M))
+    assert {"flash.claimed", "flash.claim_failed", "auth.claim_pending"} <= set(rows)
+    assert {k: strings.get(k) for k in rows} == rows
+    # Keys built at runtime: titles and badges (pages, player.js) and progress reasons.
+    built = [f"level.title.{title}" for _, title in TITLES]
+    built += [f"badge.{code}.{part}" for code in BADGES for part in ("name", "desc")]
+    built += [f"progress.{reason}" for reason in ("anonymous", "own_game", "not_saved")]
+    assert [k for k in built if not strings.get(k)] == []

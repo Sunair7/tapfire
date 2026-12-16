@@ -145,3 +145,30 @@ def test_user_badges_are_unique_per_user(migrated_app):
     uniques = [tuple(u["column_names"]) for u in insp.get_unique_constraints("user_badges")]
     indexes = [tuple(i["column_names"]) for i in insp.get_indexes("user_badges") if i["unique"]]
     assert ("user_id", "badge_id") in uniques + indexes
+
+
+def test_upgrade_fills_old_games_category_from_their_quiz(migrated_app):
+    flask_migrate.downgrade(directory=MIGRATIONS, revision="-1")
+    db.session.execute(
+        text(
+            "INSERT INTO users (id, username, email, password_hash, xp, level, daily_streak,"
+            " created_at) VALUES (1, 'ana', 'ana@example.com', 'x', 0, 1, 0, '2026-01-01')"
+        )
+    )
+    db.session.execute(
+        text(
+            "INSERT INTO quizzes (id, owner_id, title, description, category, is_public,"
+            " created_at, updated_at) VALUES (5, 1, 'Q', '', 'math', 0, '2026-01-01', '2026-01-01')"
+        )
+    )
+    game = (
+        "INSERT INTO game_sessions (quiz_id, host_id, join_code, status, title, quiz_snapshot,"
+        " question_count, questions_played, player_count, started_at, ended_at)"
+        " VALUES (:quiz_id, 1, '123456', 'ended', 'T', '[]', 1, 1, 0, '2026-01-01', '2026-01-01')"
+    )
+    db.session.execute(text(game), {"quiz_id": 5})
+    db.session.execute(text(game), {"quiz_id": None})  # its quiz was deleted
+    db.session.commit()
+    flask_migrate.upgrade(directory=MIGRATIONS)
+    rows = db.session.execute(text("SELECT category FROM game_sessions ORDER BY id")).all()
+    assert [r[0] for r in rows] == ["math", None]
