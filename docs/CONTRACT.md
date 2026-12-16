@@ -447,7 +447,7 @@ All functions take plain values or GameRecord player dicts (section 9) and are t
 | Each correct answer | 10, plus a speed bonus of 0 to 10: `clamp(10 * (2 * points_awarded - points) // points, 0, 10)` (full points = 10, half points = 0) |
 | Answer streak | +5 for each correct answer that is the 3rd or later in a row. Rows run over the questions the player could answer (`first_q` to `questions_played - 1`); a wrong or missing answer breaks it |
 | Taking part | +10 if the player answered at least one question |
-| Placement | +30 for rank 1, +20 for rank 2, +10 for rank 3, only when `player_count >= 3` |
+| Placement | +30 for rank 1, +20 for rank 2, +10 for rank 3, only when `player_count >= 3` and the player's score is above 0 |
 
 **Levels** (`level_info(xp)`): reaching level L takes `50 * L * (L - 1)` XP in total (level 1 = 0, 2 = 100, 3 = 300, 4 = 600, 5 = 1000, 10 = 4500, 20 = 19000), so level L to L+1 takes `100 * L`. `level_info` returns LevelInfo:
 
@@ -461,7 +461,7 @@ All functions take plain values or GameRecord player dicts (section 9) and are t
 
 | Code | Earned when |
 |---|---|
-| `first_win` | Rank 1 (ties count) in a game with at least 2 players |
+| `first_win` | Rank 1 (ties count) with a score above 0, in a game with at least 2 players |
 | `streak_5` | 5 correct answers in a row in one game |
 | `speed_demon` | 3 correct answers in one game, each under 2 seconds |
 | `perfect_game` | Every question correct in a game of at least 5 played questions, from question 1 |
