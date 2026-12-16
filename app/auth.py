@@ -8,6 +8,8 @@ from . import db, limiter
 from .forms import LoginForm, SignupForm
 from .i18n import t
 from .models import User
+from .routes.profile import claim_and_flash
+from .services.history import pending_claim_xp
 
 bp = Blueprint("auth", __name__)
 
@@ -24,6 +26,17 @@ def safe_next(target):
     ):
         return target
     return None
+
+
+def claim_pending():
+    """After signing up or logging in: claim the game XP kept by POST /claim, if any."""
+    token = session.pop("claim", None)
+    if token is not None:
+        claim_and_flash(token)
+
+
+def render_auth(template, form):
+    return render_template(template, form=form, claim_xp=pending_claim_xp(session.get("claim")))
 
 
 @bp.route("/signup", methods=["GET", "POST"])
@@ -43,8 +56,9 @@ def signup():
         else:
             login_user(user)
             flash(t("flash.signed_up", username=user.username), "success")
+            claim_pending()
             return redirect(url_for("quiz.list"))
-    return render_template("auth/signup.html", form=form)
+    return render_auth("auth/signup.html", form)
 
 
 @bp.route("/login", methods=["GET", "POST"])
@@ -54,9 +68,10 @@ def login():
     if form.validate_on_submit():
         login_user(form.user, remember=form.remember.data)
         flash(t("flash.logged_in", username=form.user.username), "success")
+        claim_pending()
         # `next` comes from the query string (?next=) or a hidden form field.
         return redirect(safe_next(request.values.get("next")) or url_for("quiz.list"))
-    return render_template("auth/login.html", form=form)
+    return render_auth("auth/login.html", form)
 
 
 @bp.post("/logout")

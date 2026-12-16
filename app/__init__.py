@@ -72,12 +72,14 @@ def create_app(env=None):
     from .auth import bp as auth_bp
     from .routes.game import bp as game_bp
     from .routes.history import bp as history_bp
+    from .routes.profile import bp as profile_bp
     from .routes.quiz import bp as quiz_bp
 
     app.register_blueprint(game_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(quiz_bp)
     app.register_blueprint(history_bp)
+    app.register_blueprint(profile_bp)
 
     if app.testing:
         with app.app_context():
