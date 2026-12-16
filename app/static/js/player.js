@@ -5,6 +5,8 @@ import {
 } from './common.js';
 
 const STORE_KEY = 'tapfire.player';
+const CLAIM_KEY = 'tapfire.claim'; // {token, xp, until}: claimable XP outlives a reload (24 h)
+const CLAIM_MS = 24 * 60 * 60 * 1000;
 const app = $('player-app');
 const live = $('p-live');
 const views = [...app.querySelectorAll('.p-view')];
@@ -340,6 +342,7 @@ function showProgress(p) {
     const form = $('xp-claim');
     form.elements.token.value = claimToken;
     form.hidden = false;
+    store.set(CLAIM_KEY, { token: claimToken, xp: p.xp_earned, until: Date.now() + CLAIM_MS });
     $('final-again').classList.replace('btn--primary', 'btn--secondary'); // one primary: keep the XP
     return;
   }
@@ -348,6 +351,20 @@ function showProgress(p) {
 }
 
 socket.on('progress', showProgress);
+
+// A claimable game from before a reload: offer it on the join screen until used or expired.
+function offerPendingClaim() {
+  const pending = store.get(CLAIM_KEY);
+  if (!pending?.token || !(pending.until > Date.now())) { store.remove(CLAIM_KEY); return; }
+  const form = $('join-claim');
+  form.elements.token.value = pending.token;
+  form.querySelector('.xp-note').textContent = t('progress.pending', { xp: num(pending.xp) });
+  form.hidden = false;
+}
+for (const id of ['xp-claim', 'join-claim']) {
+  $(id).addEventListener('submit', () => store.remove(CLAIM_KEY)); // the server keeps it from here
+}
+offerPendingClaim();
 
 function showNote(text) {
   $('xp-note').textContent = text;

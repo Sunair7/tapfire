@@ -28,6 +28,13 @@
         <p id="join-error" class="form-error" role="alert"></p>
         <button id="join-submit" class="btn btn--primary btn--xl btn--block" type="submit">{{ t('player.join_button') }}</button>
       </form>
+      {# XP from an earlier game on this phone, still claimable (player.js fills and shows it). #}
+      <form id="join-claim" class="xp-claim stack" action="/claim" method="post" hidden>
+        <p class="xp-note"></p>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="token" value="">
+        <button class="btn btn--secondary btn--xl btn--block" type="submit">{{ t('progress.claim') }}</button>
+      </form>
     </section>
 
     <section id="v-lobby" class="p-view p-center" aria-labelledby="lobby-title" hidden>

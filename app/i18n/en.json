@@ -420,7 +420,6 @@
   "profile.category_questions": "{count} questions answered",
   "profile.categories_empty": "A category shows up here after 5 or more questions in it.",
   "profile.recent_heading": "Recent games",
-  "profile.recent_empty": "No games played with this account yet.",
   "profile.recent_empty_me": "Join a game while you're logged in and it shows up here.",
   "profile.join_game": "Join a game",
   "profile.xp_earned": "+{xp} XP",
@@ -458,6 +457,7 @@
   "progress.view_profile": "See your profile",
   "progress.anonymous": "You earned {xp} XP. Sign up to keep it.",
   "progress.claim": "Keep my XP",
+  "progress.pending": "You still have {xp} XP from your last game.",
   "progress.signup": "Sign up to earn XP and badges",
   "progress.own_game": "You hosted this game, so it doesn't count for XP.",
   "progress.not_saved": "This game wasn't saved, so it doesn't count for XP."

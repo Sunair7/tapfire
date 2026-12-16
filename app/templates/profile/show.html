@@ -85,6 +85,8 @@
       {% endif %}
     </section>
 
+    {# Only on your own profile: game titles can come from other hosts' private quizzes. #}
+    {% if is_me %}
     <section aria-labelledby="recent-title">
       <h2 id="recent-title" class="section-title profile-cols__title">{{ t('profile.recent_heading') }}</h2>
       {% if stats.recent %}
@@ -105,15 +107,14 @@
         </li>
         {% endfor %}
       </ol>
-      {% elif is_me %}
+      {% else %}
       <div class="empty-note">
         <p>{{ t('profile.recent_empty_me') }}</p>
         <a class="btn btn--primary btn--sm" href="/play">{{ icon('play') }}<span>{{ t('profile.join_game') }}</span></a>
       </div>
-      {% else %}
-      <p class="empty-note">{{ t('profile.recent_empty') }}</p>
       {% endif %}
     </section>
+    {% endif %}
   </div>
 </main>
 {% endblock %}
