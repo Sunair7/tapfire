@@ -430,6 +430,7 @@ def test_lobby_update_on_join_and_disconnect(host, connect):
         "question": None,
         "results": None,
         "final": None,
+        "progress": None,
     }
     entry = {"id": ack["player_id"], "nickname": "Ana", "connected": True}
     expected = {"players": [entry], "count": 1, "max": 60}

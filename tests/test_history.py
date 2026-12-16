@@ -140,7 +140,7 @@ def test_save_game_writes_every_row(flask_app, host_id):
             (p.nickname, p.user_id, p.score, p.rank, p.correct_count, p.first_question, p.xp_earned)
             for p in game.participants
         ]
-        assert rows == [("Ana", host_id, 975, 1, 1, 0, 0), ("Bob", None, 0, 2, 0, 0, 0)]
+        assert rows == [("Ana", host_id, 975, 1, 1, 0, 0), ("Bob", None, 0, 2, 0, 0, 10)]
         a = game.participants[0].answers[0]
         assert (a.question_index, a.question_id, a.choice, a.correct) == (0, 40, 0, True)
         assert (a.time_taken_ms, a.points_awarded) == (1000, 975)

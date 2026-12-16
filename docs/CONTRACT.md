@@ -131,6 +131,7 @@ A successful `rejoin` disconnects any older socket of the same player (another t
 | `nickname_invalid` | Fails length or character rules |
 | `nickname_taken` | Same nickname already in this game (case-insensitive) |
 | `nickname_blocked` | Fails the profanity filter |
+| `already_joined` | The logged-in account already has a player in this game (Phase 4) |
 | `token_invalid` | Rejoin token unknown, or player was kicked |
 | `not_joined` | Player event from a socket that has not joined |
 | `not_open` | No open question, or the player joined after it opened |
@@ -507,7 +508,7 @@ New error code: `already_joined` (a join from an account that is already a playe
 
 - `save_game(record)` also computes `xp_earned` for every participant and, in the same transaction, applies progress to each linked player who is not the host: `user.xp += xp`, `user.level`, the daily streak (day = `ended_at` UTC date), new badges (`games_badges` uses the user's counted games including this one). It sets a plain attribute `game.progress`: a list of `progress` payloads, one per record player, in record order. The lead's socket code sends them.
 - `claim(user, token)`: finds the participant whose `claim_hash` is sha256(token), `user_id` null, game ended in the last 24 hours. Refused (returns None) if none, if the user is the game's host, or if the user already has a participant in that game. Otherwise links it, applies progress the same way (streak day = the game's day), clears `claim_hash`, commits, and returns the `progress` payload.
-- `profile_stats(user)`: `games` (counted games), `wins` (rank 1 with at least 2 players), `accuracy` (correct answers / questions the player could answer, over counted games; null if none), `best_categories` (up to 3 `{category, accuracy, questions}` with at least 5 answerable questions each, best accuracy first, ties by more questions), `recent` (last 5 counted games: title, rank, player_count, score, xp_earned, ended_at).
+- `profile_stats(user)`: `games` (counted games), `wins` (rank 1 with a score above 0 and at least 2 players, like `first_win`), `accuracy` (correct answers / questions the player could answer, over counted games; null if none), `best_categories` (up to 3 `{category, accuracy, questions}` with at least 5 answerable questions each, best accuracy first, ties by more questions), `recent` (last 5 counted games: title, rank, player_count, score, xp_earned, ended_at).
 - `monthly_leaderboard(year, month, limit=50)`: users with the most `xp_earned` in counted games that ended in that UTC month. Rows `{rank, user_id, username, level, title, xp}`, competition ranking (equal XP shares a rank), ties ordered by username. Also `monthly_rank(user, year, month)` for a user outside the list (null if they have no XP that month).
 
 ### Pages (backend: `app/routes/profile.py`; templates frontend)

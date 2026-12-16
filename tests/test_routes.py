@@ -129,7 +129,7 @@ def contract_error_codes():
 
 def test_contract_error_table_parses():
     codes = contract_error_codes()
-    assert len(codes) == 18 and {"invalid", "not_host", "player_not_found"} <= set(codes)
+    assert len(codes) == 19 and {"invalid", "not_host", "already_joined"} <= set(codes)
 
 
 def test_backend_only_uses_contract_error_codes():

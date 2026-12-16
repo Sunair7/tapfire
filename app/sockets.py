@@ -150,11 +150,22 @@ def _enter(game, player):
 # ---- host events ----
 
 
+NOT_SAVED = {"xp_earned": 0, "reason": "not_saved", "claimable": False,
+             "before": None, "after": None, "badges": [], "streak": None}  # fmt: skip
+
+
+def _send_progress(game, payloads):
+    for sid, payload in game.set_progress(payloads):
+        socketio.emit("progress", payload, to=sid)
+
+
 def _game_over(game):
     """Tell the room, then save the game (players never wait for the database)."""
     socketio.emit("game_over", game.final, to=room(game.code))
     record = game.record()
     if record is None:
+        if game.host_user_id is None and game.q >= 0:  # tell logged-in players why: no XP
+            _send_progress(game, {p.pid: NOT_SAVED for p in game.players.values() if p.user_id})
         return  # hosted while logged out, or ended before the first question
     from .services.history import save_game
 
@@ -166,6 +177,9 @@ def _game_over(game):
         return
     game.report_url = f"/history/{saved.id}"
     socketio.emit("game_saved", {"report_url": game.report_url}, to=host_room(game.code))
+    _send_progress(
+        game, {p["pid"]: pr for p, pr in zip(record["players"], saved.progress, strict=True)}
+    )
 
 
 @socketio.on("host_join")
