@@ -60,6 +60,7 @@ def upgrade():
 
     with op.batch_alter_table("game_sessions", schema=None) as batch_op:
         batch_op.add_column(sa.Column("category", sa.String(length=20), nullable=True))
+        batch_op.add_column(sa.Column("host_deleted_at", sa.DateTime(timezone=True), nullable=True))
         # The (host_id, ended_at) index serves host_id lookups too.
         batch_op.drop_index(batch_op.f("ix_game_sessions_host_id"))
         batch_op.create_index(
@@ -78,16 +79,25 @@ def upgrade():
         batch_op.create_index(
             batch_op.f("ix_participants_claim_hash"), ["claim_hash"], unique=False
         )
+        batch_op.create_index(
+            "uq_participants_session_user",
+            ["session_id", "user_id"],
+            unique=True,
+            sqlite_where=sa.text("user_id IS NOT NULL"),
+            postgresql_where=sa.text("user_id IS NOT NULL"),
+        )
 
 
 def downgrade():
     with op.batch_alter_table("participants", schema=None) as batch_op:
+        batch_op.drop_index("uq_participants_session_user")
         batch_op.drop_index(batch_op.f("ix_participants_claim_hash"))
         batch_op.drop_column("claim_hash")
 
     with op.batch_alter_table("game_sessions", schema=None) as batch_op:
         batch_op.drop_index("ix_game_sessions_host_id_ended_at")
         batch_op.create_index(batch_op.f("ix_game_sessions_host_id"), ["host_id"], unique=False)
+        batch_op.drop_column("host_deleted_at")
         batch_op.drop_column("category")
 
     with op.batch_alter_table("user_badges", schema=None) as batch_op:

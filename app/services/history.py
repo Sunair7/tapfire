@@ -86,7 +86,11 @@ def _apply_progress(game, linked):
         db.session.execute(
             select(Participant.user_id, func.count())
             .join(Participant.session)
-            .where(Participant.user_id.in_(ids), GameSession.host_id != Participant.user_id)
+            .where(
+                Participant.user_id.in_(ids),
+                GameSession.host_id != Participant.user_id,
+                Participant.xp_earned > 0,  # answered at least one question
+            )
             .group_by(Participant.user_id)
         ).all()
     )
@@ -105,9 +109,10 @@ def _apply_progress(game, linked):
         user.xp += xp
         after = level_info(user.xp)
         user.level = after["level"]
-        user.daily_streak, user.last_played_on = next_streak(
-            user.daily_streak, user.last_played_on, day
-        )
+        if player["answers"]:  # joining without answering keeps no streak alive
+            user.daily_streak, user.last_played_on = next_streak(
+                user.daily_streak, user.last_played_on, day
+            )
         earned = game_badges(player, game.questions_played, game.player_count)
         earned += games_badges(games.get(user.id, 0))
         # `in badge_ids`: a code added to BADGES without its migration must not lose the game.
@@ -380,7 +385,7 @@ def host_stats(user_id):
     games, players = db.session.execute(
         select(
             func.count(GameSession.id), func.coalesce(func.sum(GameSession.player_count), 0)
-        ).filter_by(host_id=user_id)
+        ).filter_by(host_id=user_id, host_deleted_at=None)
     ).one()
     quizzes = db.session.scalar(select(func.count(Quiz.id)).filter_by(owner_id=user_id))
     return {"quizzes": quizzes, "games": games, "players": players}
@@ -389,16 +394,21 @@ def host_stats(user_id):
 def play_counts(user_id):
     rows = db.session.execute(
         select(GameSession.quiz_id, func.count(GameSession.id), func.max(GameSession.ended_at))
-        .filter(GameSession.host_id == user_id, GameSession.quiz_id.is_not(None))
+        .filter(
+            GameSession.host_id == user_id,
+            GameSession.quiz_id.is_not(None),
+            GameSession.host_deleted_at.is_(None),
+        )
         .group_by(GameSession.quiz_id)
     )
     return {quiz_id: {"count": n, "last_played": last} for quiz_id, n, last in rows}
 
 
 def _counted(user_id):
-    """Conditions for a user's counted games: saved games they played with their account and
-    did not host. Join Participant to GameSession first."""
-    return Participant.user_id == user_id, GameSession.host_id != user_id
+    """Conditions for a user's counted games: saved games they played with their account, did
+    not host, and answered at least one question in (taking part alone earns XP, so xp > 0).
+    Join Participant to GameSession first."""
+    return Participant.user_id == user_id, GameSession.host_id != user_id, Participant.xp_earned > 0
 
 
 def _answerable():

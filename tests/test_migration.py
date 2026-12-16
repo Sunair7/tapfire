@@ -84,7 +84,7 @@ def test_upgrade_creates_the_game_history_tables(migrated_app):
     assert {c["name"] for c in insp.get_columns("game_sessions")} == {
         "id", "quiz_id", "host_id", "join_code", "status", "title", "quiz_snapshot",
         "question_count", "questions_played", "player_count", "started_at", "ended_at",
-        "category",
+        "category", "host_deleted_at",
     }  # fmt: skip
     assert {c["name"] for c in insp.get_columns("participants")} == {
         "id", "session_id", "user_id", "nickname", "score", "rank", "correct_count",
@@ -99,7 +99,7 @@ def test_upgrade_creates_the_game_history_tables(migrated_app):
         for t in ("game_sessions", "participants", "answers")
     }
     assert nullable == {
-        "game_sessions": {"quiz_id", "category"},
+        "game_sessions": {"quiz_id", "category", "host_deleted_at"},
         "participants": {"user_id", "claim_hash"},
         "answers": {"question_id", "choice"},
     }

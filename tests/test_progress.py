@@ -7,10 +7,11 @@ from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from test_history import T0, answer, player, record
 
 from app import db
-from app.models import Badge, GameSession, User, UserBadge, utcnow
+from app.models import Badge, GameSession, Participant, User, UserBadge, utcnow
 from app.services.history import claim, pending_claim_xp, save_game
 from app.services.progression import level_info
 
@@ -398,3 +399,35 @@ def test_token_length_limit(flask_app, host_id, ana):
     )
     assert pending(flask_app, "b" * 65) is None
     assert claim_as(flask_app, ana, "m" * 64)["xp_earned"] == 30
+
+
+def test_joining_without_answering_keeps_no_streak_and_does_not_count(flask_app, host_id, ana):
+    _, [idle] = save(
+        flask_app, solo(ana, host_id=host_id, ended_at=datetime(2026, 12, 13, tzinfo=UTC))
+    )
+    assert idle["xp_earned"] == 0 and idle["streak"] == 0
+    assert account(flask_app, ana) == (0, 1, 0, None)
+    for _ in range(9):
+        save(flask_app, solo(ana, wrong(0), host_id=host_id))
+    _, [p] = save(flask_app, solo(ana, host_id=host_id))  # an idle 11th join: still 9 counted
+    assert p["badges"] == []
+    _, [p] = save(flask_app, solo(ana, wrong(0), host_id=host_id))
+    assert p["badges"] == ["games_10"]
+
+
+def test_one_seat_per_account_per_game_in_the_database(flask_app, host_id, ana):
+    gid, _ = save(flask_app, solo(ana, right(0), host_id=host_id))
+    with flask_app.app_context():
+        db.session.add(Participant(
+            session_id=gid, user_id=ana, nickname="Ana2", score=0, rank=2, correct_count=0,
+            first_question=0, xp_earned=0, joined_at=utcnow(),
+        ))  # fmt: skip
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+        for n in range(2):  # anonymous seats are not limited
+            db.session.add(Participant(
+                session_id=gid, user_id=None, nickname=f"Anon{n}", score=0, rank=2,
+                correct_count=0, first_question=0, xp_earned=0, joined_at=utcnow(),
+            ))  # fmt: skip
+        db.session.commit()

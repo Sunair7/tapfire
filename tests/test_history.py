@@ -459,7 +459,7 @@ def test_csv_download(flask_app, client, host_id):
 # ---- delete ------------------------------------------------------------------------------
 
 
-def test_delete_removes_participants_and_answers(flask_app, client, host_id):
+def test_delete_hides_the_report_but_keeps_the_rows(flask_app, client, host_id):
     players = [player("Ana", 1, answer(0, 0, 1000, 975), answer(1, 0, 1000, 975))]
     gone = save(flask_app, record(host_id, players))
     kept = save(flask_app, record(host_id, [player("Bob", 1, answer(0, 1, 1000))]))
@@ -467,11 +467,15 @@ def test_delete_removes_participants_and_answers(flask_app, client, host_id):
     assert resp.status_code == 302 and resp.headers["Location"] == "/history"
     assert flashes(client) == [("success", t("flash.game_deleted"))]
     with flask_app.app_context():
-        assert db.session.get(GameSession, gone) is None
-        assert [p.nickname for p in db.session.scalars(select(Participant))] == ["Bob"]
-        (a,) = db.session.scalars(select(GameAnswer))
-        assert a.participant.session_id == kept
-    assert client.get(f"/history/{gone}").status_code == 404
+        # Players' XP, stats and leaderboard places come from these rows, so they stay.
+        assert db.session.get(GameSession, gone).host_deleted_at is not None
+        assert db.session.get(GameSession, kept).host_deleted_at is None
+        assert len(db.session.scalars(select(GameAnswer)).all()) == 3
+        assert host_stats(host_id)["games"] == 1
+    for path in (f"/history/{gone}", f"/history/{gone}/results.csv"):
+        assert client.get(path).status_code == 404
+    assert client.post(f"/history/{gone}/delete").status_code == 404
+    assert f"/history/{gone}" not in client.get("/history").get_data(as_text=True)
 
 
 # ---- My quizzes dashboard ----------------------------------------------------------------

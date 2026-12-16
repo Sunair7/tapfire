@@ -178,6 +178,9 @@ class GameSession(db.Model):
     player_count = db.Column(db.Integer, nullable=False)
     started_at = db.Column(UTCDateTime, nullable=False)
     ended_at = db.Column(UTCDateTime, nullable=False)
+    # Set when the host deletes the report. The rows stay: players' XP, profile stats and the
+    # leaderboard are computed from them, and a host must not be able to wipe those.
+    host_deleted_at = db.Column(UTCDateTime)
 
     host = db.relationship("User", back_populates="hosted_games")
     quiz = db.relationship("Quiz", back_populates="games")
@@ -233,6 +236,17 @@ class Participant(db.Model):
         order_by="GameAnswer.question_index",
         cascade="all, delete-orphan",
     )
+
+
+# One seat per account per game, in the database too (claims race in several processes).
+db.Index(
+    "uq_participants_session_user",
+    Participant.session_id,
+    Participant.user_id,
+    unique=True,
+    sqlite_where=Participant.user_id.is_not(None),
+    postgresql_where=Participant.user_id.is_not(None),
+)
 
 
 class GameAnswer(db.Model):

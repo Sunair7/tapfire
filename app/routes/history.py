@@ -11,7 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from .. import db, login_manager
 from ..i18n import t
-from ..models import GameSession, Participant
+from ..models import GameSession, Participant, utcnow
 from ..services.history import build_report, csv_rows
 
 bp = Blueprint("history", __name__)
@@ -28,7 +28,7 @@ def own_game(id):
     """The current user's game with participants and answers loaded (no query per player)."""
     return db.first_or_404(
         select(GameSession)
-        .filter_by(id=id, host_id=current_user.id)
+        .filter_by(id=id, host_id=current_user.id, host_deleted_at=None)
         .options(selectinload(GameSession.participants).selectinload(Participant.answers))
     )
 
@@ -37,7 +37,7 @@ def own_game(id):
 def list_games():
     query = (
         select(GameSession)
-        .filter_by(host_id=current_user.id)
+        .filter_by(host_id=current_user.id, host_deleted_at=None)
         .order_by(GameSession.ended_at.desc(), GameSession.id.desc())
         .options(selectinload(GameSession.winners))
     )
@@ -69,7 +69,8 @@ def results_csv(id):
 
 @bp.post("/history/<int:id>/delete")
 def delete(id):
-    db.session.delete(own_game(id))
+    # Hidden, not deleted: the players' XP, stats and leaderboard places come from these rows.
+    own_game(id).host_deleted_at = utcnow()
     db.session.commit()
     flash(t("flash.game_deleted"), "success")
     return redirect(url_for("history.list"))

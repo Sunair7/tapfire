@@ -48,7 +48,7 @@ def list_quizzes():
     ).all()
     recent_games = db.session.scalars(
         select(GameSession)
-        .filter_by(host_id=current_user.id)
+        .filter_by(host_id=current_user.id, host_deleted_at=None)
         .order_by(GameSession.ended_at.desc(), GameSession.id.desc())
         .options(selectinload(GameSession.winners))
         .limit(5)
