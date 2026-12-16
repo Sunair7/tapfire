@@ -15,7 +15,7 @@ import config
 from app import create_app, db, limiter, socketio
 from app.i18n import t
 from app.models import GameSession, Participant, User, UserBadge, utcnow
-from app.services.history import monthly_leaderboard, monthly_rank
+from app.services.history import monthly_leaderboard, monthly_rank, profile_stats
 from app.services.progression import BADGES
 
 pytestmark = pytest.mark.usefixtures("clean_db")
@@ -198,9 +198,9 @@ def limited_app():
         yield app
 
 
-def test_claim_is_limited_to_10_per_minute(limited_app):
+def test_claim_is_limited_to_30_per_minute(limited_app):
     http = limited_app.test_client()
-    for _ in range(10):
+    for _ in range(30):
         assert http.post("/claim", data={"token": "x"}).status_code == 302
     assert http.post("/claim", data={"token": "x"}).status_code == 429
 
@@ -313,8 +313,9 @@ def test_profile_stats(flask_app, http, ana, host_id, rendered):
 def test_profile_escapes_game_titles(flask_app, http, ana, host_id):
     rec = record(host_id, [player("Ana", 1, right(0), user_id=ana)], title="<script>x()</script>")
     save(flask_app, rec)
-    html = page(http, "/u/ana")
+    html = page(client_for(flask_app, ana), "/u/ana")  # recent games show only to their owner
     assert "<script>x()" not in html and "&lt;script&gt;x()" in html
+    assert "x()" not in page(http, "/u/ana")  # others never see the titles
 
 
 def streak_line(html):
@@ -544,4 +545,14 @@ def test_deleting_a_report_keeps_the_players_xp_and_badges(flask_app, ana, host_
     assert account(flask_app, ana)[:2] == (125, 2)
     with flask_app.app_context():
         rows = db.session.scalars(select(UserBadge).filter_by(user_id=ana)).all()
-        assert len(rows) == 3 and {b.game_session_id for b in rows} == {None}
+        assert len(rows) == 3 and {b.game_session_id for b in rows} == {gid}
+        assert profile_stats(db.session.get(User, ana))["games"] == 1  # stats survive too
+
+
+def test_logout_drops_a_pending_claim(flask_app, ana):
+    http = client_for(flask_app, ana)
+    with http.session_transaction() as s:
+        s["claim"] = "a-token-from-another-player"
+    http.post("/logout")
+    with http.session_transaction() as s:
+        assert "claim" not in s

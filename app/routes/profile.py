@@ -73,7 +73,8 @@ def claim_and_flash(token):
 
 
 @bp.post("/claim", endpoint="claim")
-@limiter.limit("10 per minute")
+# Tokens are 192-bit secrets, so this only caps load. A room behind one IP claims together.
+@limiter.limit("30 per minute")
 def claim_xp():
     token = request.form.get("token")
     if current_user.is_authenticated:

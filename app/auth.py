@@ -78,5 +78,6 @@ def login():
 def logout():
     logout_user()
     session.pop("host_tokens", None)
+    session.pop("claim", None)  # a shared device: the next person must not get these XP
     flash(t("flash.logged_out"), "info")
     return redirect(url_for("game.home"))

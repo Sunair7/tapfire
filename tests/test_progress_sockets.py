@@ -241,11 +241,12 @@ def test_save_failure_sends_no_progress_and_leaves_accounts_untouched(
     assert host.emit("end", {}, callback=True) == OK
 
     assert [name for name, _ in received(host)] == ["game_over"]
-    for sock in (ana_sock, bob):
-        assert [name for name, _ in received(sock)] == ["game_over"]
+    # Logged-in players learn the game didn't count; anonymous ones get nothing to claim.
+    assert [name for name, _ in received(ana_sock)] == ["game_over", "progress"]
+    assert [name for name, _ in received(bob)] == ["game_over"]
     assert account(flask_app, ana) == (0, 1, 0, None)
     assert badges_of(flask_app, ana) == []
-    assert rejoin(connect, host.code, ana_sock.token)["progress"] is None
+    assert rejoin(connect, host.code, ana_sock.token)["progress"]["reason"] == "not_saved"
 
     # The next game saves, and counts Ana's XP from 0.
     monkeypatch.setattr(history, "save_game", real_save)
