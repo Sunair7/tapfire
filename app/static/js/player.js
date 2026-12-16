@@ -1,6 +1,6 @@
 // Player page: join, answer, see results. States are <section class="p-view"> elements.
 import {
-  t, errorText, num, $, cloneShape, cloneIcon, announce, countdown, store,
+  t, errorText, num, $, el, cloneShape, cloneIcon, announce, countdown, store, reducedMotion,
   playSound, vibrate, bindMuteButton, createSocket, emitAck,
 } from './common.js';
 
@@ -20,6 +20,10 @@ let resultsQ = -1;         // q of the last results shown
 let answered = null;       // {q, choice} for the open question
 let over = false;          // game ended or kicked: never rejoin again
 let stopTimer = () => {};
+const loggedIn = app.dataset.loggedIn === 'true';
+let claimToken = null;     // rejoin token, kept after game over: it claims anonymous XP
+let pendingProgress = null; // `progress` that arrived before the final screen
+let progressShown = false;  // the event and a rejoin's PlayerState can both carry it: show once
 
 bindMuteButton($('p-mute'));
 const socket = createSocket();
@@ -133,7 +137,10 @@ socket.on('connect', async () => {
 });
 
 function applyState(s, isRejoin) {
-  if (s.status === 'ended') return showFinal(s.final);
+  if (s.status === 'ended') {
+    showFinal(s.final);
+    return showProgress(s.progress);
+  }
   if (s.status === 'lobby') return showLobby();
   currentQ = Math.max(currentQ, s.q);
   if (s.status === 'question') {
@@ -285,6 +292,7 @@ socket.on('results', (r) => showResult(r));
 function finish() {
   over = true;
   stopTimer();
+  claimToken = stored?.token ?? claimToken;
   store.remove(STORE_KEY);
   stored = null;
 }
@@ -301,9 +309,183 @@ function showFinal(f) {
   $('final-score').textContent = mine ? t('player.score', { score: num(mine.score) }) : '';
   show('final');
   if (mine) announce(live, `${$('final-title').textContent} ${$('final-rank').textContent}`);
+  // Logged out: invite to sign up until a claimable `progress` replaces it (none comes if the game isn't saved).
+  if (!progressShown) {
+    $('xp').hidden = loggedIn;
+    $('xp-signup').hidden = loggedIn;
+  }
+  if (pendingProgress) showProgress(pendingProgress);
 }
 
 socket.on('game_over', showFinal);
+
+// ---- XP, level-up, badges, streak (after game_over) -----------------------
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const share = (info) => (info.needed ? Math.min(1, info.into / info.needed) : 1);
+const titleOf = (info) => t(`level.title.${info.title}`);
+const medalFor = (code) => $('tpl-badges').content.querySelector(`[data-badge="${CSS.escape(code)}"]`)?.cloneNode(true);
+const xpFill = () => $('xp-bar').firstElementChild;
+
+function showProgress(p) {
+  if (!p || progressShown) return;
+  if (view !== 'final') { pendingProgress = p; return; }
+  progressShown = true;
+  pendingProgress = null;
+  $('xp').hidden = false;
+  $('xp-signup').hidden = true;
+  if (p.reason === 'anonymous') {
+    if (!p.claimable || !claimToken) { $('xp-signup').hidden = false; return; }
+    showEarned(p.xp_earned);
+    showNote(t('progress.anonymous', { xp: num(p.xp_earned) }));
+    const form = $('xp-claim');
+    form.elements.token.value = claimToken;
+    form.hidden = false;
+    $('final-again').classList.replace('btn--primary', 'btn--secondary'); // one primary: keep the XP
+    return;
+  }
+  if (p.reason) return showNote(t(`progress.${p.reason}`)); // own_game, not_saved
+  celebrate(p);
+}
+
+socket.on('progress', showProgress);
+
+function showNote(text) {
+  $('xp-note').textContent = text;
+  $('xp-note').hidden = false;
+}
+
+function showEarned(xp) {
+  $('xp-earned').textContent = t('progress.earned', { xp: num(xp) });
+  $('xp-earned').hidden = false;
+}
+
+function setLevel(info, fill) {
+  $('xp-lv').textContent = t('progress.level', { level: num(info.level) });
+  $('xp-title').textContent = titleOf(info);
+  $('xp-count').textContent = t('progress.count', { into: num(info.into), needed: num(info.needed) });
+  xpFill().style.transform = `scaleX(${fill})`;
+}
+
+// reason null: XP added to the account. Final values go to screen readers first; the screen then catches up.
+async function celebrate(p) {
+  const { before, after } = p;
+  const badges = p.badges || [];
+  const calm = reducedMotion();
+  const leveled = Boolean(before && after && after.level > before.level);
+
+  showEarned(p.xp_earned);
+  $('xp-profile').hidden = false;
+
+  const spoken = [t('progress.announce_xp', { xp: num(p.xp_earned) })];
+  if (after) spoken.push(t(leveled ? 'progress.level_up_detail' : 'progress.announce_level', { level: num(after.level), title: titleOf(after) }));
+  if (calm && badges.length) spoken.push(t('progress.announce_badges', { names: badges.map((c) => t(`badge.${c}.name`)).join(', ') }));
+  if (p.streak) spoken.push(t('progress.announce_streak', { count: num(p.streak) }));
+  announce($('xp-live'), spoken.join(' '));
+
+  if (before && after) {
+    const bar = $('xp-bar');
+    bar.setAttribute('aria-valuemax', after.needed);
+    bar.setAttribute('aria-valuenow', after.into);
+    bar.setAttribute('aria-valuetext', t('progress.valuetext', { into: num(after.into), needed: num(after.needed), level: num(after.level + 1) }));
+    $('xp-level').hidden = false;
+    if (calm) setLevel(after, share(after));
+    else await fillBar(before, after);
+  }
+  if (leveled) {
+    $('xp-levelup').lastElementChild.textContent = t('progress.level_up_detail', { level: num(after.level), title: titleOf(after) });
+    $('xp-levelup').hidden = false;
+    playSound('levelup');
+    vibrate([60, 40, 120]);
+  }
+  if (badges.length) {
+    if (!calm) {
+      for (const code of badges) await badgeToast(code);
+    }
+    $('xp-badges').querySelector('ul').replaceChildren(...badges.map(badgeItem));
+    $('xp-badges').hidden = false;
+  }
+  if (p.streak) {
+    $('xp-streak').lastElementChild.textContent = t('profile.streak', { count: num(p.streak) });
+    $('xp-streak').hidden = false;
+  }
+}
+
+// Fills from `before` to `after`, wrapping to empty at each level gained.
+async function fillBar(before, after) {
+  const fill = xpFill();
+  setLevel(before, share(before));
+  await wait(500);
+  let level = before.level;
+  let from = share(before);
+  for (;;) {
+    const last = level >= after.level;
+    const to = last ? share(after) : 1;
+    const anim = fill.animate([{ transform: `scaleX(${from})` }, { transform: `scaleX(${to})` }], {
+      duration: 250 + 1100 * (to - from),
+      easing: last ? 'cubic-bezier(.2, .8, .2, 1)' : 'ease-in',
+      fill: 'forwards',
+    });
+    await anim.finished;
+    fill.style.transform = `scaleX(${to})`;
+    anim.cancel();
+    if (last) break;
+    level += 1;
+    from = 0;
+    // Mid-wrap: the next level's numbers and title belong to the server, so only the chip changes.
+    $('xp-lv').textContent = t('progress.level', { level: num(level) });
+    $('xp-title').textContent = '';
+    $('xp-count').textContent = '';
+    $('xp-lv').animate([{ transform: 'scale(1.3)' }, { transform: 'none' }], { duration: 350, easing: 'ease-out' });
+    vibrate(30);
+  }
+  setLevel(after, share(after));
+}
+
+function badgeItem(code) {
+  return el('li', { class: 'badge-item' }, [
+    medalFor(code),
+    el('span', { class: 'badge-item__text' }, [
+      el('strong', { text: t(`badge.${code}.name`) }),
+      el('span', { text: t(`badge.${code}.desc`) }),
+    ]),
+  ]);
+}
+
+// One popup at a time. Closes on its button or after a few seconds; pointer or focus inside holds it open.
+function badgeToast(code) {
+  return new Promise((resolve) => {
+    const closeBtn = el('button', { class: 'icon-btn toast__close', type: 'button', 'aria-label': t('common.dismiss') }, cloneIcon('x'));
+    const node = el('div', { class: 'toast' }, [
+      medalFor(code),
+      el('p', { class: 'toast__text' }, [
+        el('span', { class: 'toast__kicker', text: t('progress.badge_unlocked') }),
+        el('strong', { class: 'toast__name', text: t(`badge.${code}.name`) }),
+        el('span', { class: 'toast__desc', text: t(`badge.${code}.desc`) }),
+      ]),
+      closeBtn,
+    ]);
+    let timer = 0;
+    const arm = () => { clearTimeout(timer); timer = setTimeout(close, 5000); };
+    const hold = () => clearTimeout(timer);
+    function close() {
+      if (!node.isConnected) return; // a focusout during remove() re-arms the timer
+      hold();
+      const hadFocus = node.contains(document.activeElement);
+      node.remove();
+      if (hadFocus) $('final-title').focus({ preventScroll: true });
+      setTimeout(resolve, 250);
+    }
+    closeBtn.addEventListener('click', close);
+    node.addEventListener('pointerenter', hold);
+    node.addEventListener('pointerleave', arm);
+    node.addEventListener('focusin', hold);
+    node.addEventListener('focusout', arm);
+    $('toasts').append(node);
+    playSound('badge');
+    vibrate(40);
+    arm();
+  });
+}
 
 socket.on('kicked', () => {
   finish();

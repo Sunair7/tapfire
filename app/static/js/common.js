@@ -107,6 +107,8 @@ const SOUNDS = {
   tick: [0.25, 0, 1250, 0, 0.01, 0.04, 1, 2],
   correct: [0.5, 0, 523, 0.01, 0.1, 0.28, 0, 1.4, 0, 0, 262, 0.08],
   wrong: [0.45, 0, 240, 0.01, 0.12, 0.2, 1, 1, 0, 0, -60, 0.1],
+  levelup: [0.5, 0, 392, 0.02, 0.22, 0.4, 0, 1.6, 0, 0, 392, 0.1],
+  badge: [0.4, 0, 784, 0.01, 0.06, 0.32, 0, 2, 0, 0, 392, 0.05],
 };
 
 export function playSound(name) {
@@ -122,7 +124,8 @@ addEventListener('pointerdown', unlockAudio, { capture: true });
 addEventListener('keydown', unlockAudio, { capture: true });
 
 export function vibrate(pattern) {
-  if (!muted && navigator.vibrate) navigator.vibrate(pattern);
+  // Browsers block (and log) vibration until the page has had a real tap, e.g. after a reload.
+  if (!muted && navigator.vibrate && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(pattern);
 }
 
 // Toggle button with aria-pressed (true = muted). Returns the toggle function for shortcuts.

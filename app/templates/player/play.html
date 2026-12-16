@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, shape_row, svg_templates, answer_template with context %}
+{% from "_macros.html" import icon, shape_row, svg_templates, answer_template, badge_templates with context %}
 {% block title %}{{ t('player.page_title') }}{% endblock %}
 {% block body_class %}page-player{% endblock %}
 {% block header %}{% endblock %}
 {% block content %}
-<div id="player-app" class="player" data-prefill-code="{{ prefill_code }}">
+<div id="player-app" class="player" data-prefill-code="{{ prefill_code }}" data-logged-in="{{ 'true' if current_user.is_authenticated else 'false' }}">
   <header class="p-header">
     <a class="p-header__home" href="/"><img src="{{ url_for('static', filename='img/logo.svg') }}" alt="{{ t('app.name') }}" width="104" height="28"></a>
     <span id="p-me" class="p-header__me" hidden></span>
@@ -77,14 +77,46 @@
       <h1 id="final-title" class="p-title" tabindex="-1"></h1>
       <p id="final-rank" class="p-lead"></p>
       <p id="final-score" class="final-score"></p>
-      <a class="btn btn--primary btn--xl" href="/play">{{ t('player.play_again') }}</a>
+
+      {# XP, level, badges and streak: filled by the `progress` event (docs/CONTRACT.md section 10). #}
+      <div id="xp" class="xp-panel" hidden>
+        <p id="xp-earned" class="xp-earned" hidden></p>
+        <div id="xp-level" class="xp-level" hidden>
+          <p class="xp-level__head">
+            <span id="xp-lv" class="lv-chip lv-chip--lg"></span>
+            <span id="xp-title" class="xp-level__title"></span>
+            <span id="xp-count" class="xp-level__count"></span>
+          </p>
+          <div id="xp-bar" class="xp-bar" role="progressbar" aria-label="{{ t('progress.bar_label') }}" aria-valuemin="0"><span class="xp-bar__fill"></span></div>
+        </div>
+        <p id="xp-levelup" class="xp-levelup" hidden><strong>{{ t('progress.level_up') }}</strong><span></span></p>
+        <div id="xp-badges" class="xp-badges" hidden>
+          <h2 class="xp-badges__title">{{ t('progress.badges_heading') }}</h2>
+          <ul class="badge-list"></ul>
+        </div>
+        <p id="xp-streak" class="streak is-active" hidden>{{ icon('flame') }}<span></span></p>
+        <p id="xp-note" class="xp-note" hidden></p>
+        <form id="xp-claim" class="xp-claim" action="/claim" method="post" hidden>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="token" value="">
+          <button class="btn btn--primary btn--xl btn--block" type="submit">{{ t('progress.claim') }}</button>
+        </form>
+        <a id="xp-signup" class="btn btn--secondary btn--xl btn--block" href="/signup" hidden>{{ t('progress.signup') }}</a>
+        <a id="xp-profile" class="section-head__link" href="/profile" hidden><span>{{ t('progress.view_profile') }}</span>{{ icon('arrow-right') }}</a>
+      </div>
+
+      <a id="final-again" class="btn btn--primary btn--xl" href="/play">{{ t('player.play_again') }}</a>
     </section>
   </main>
 
   <p id="p-live" class="sr-only" aria-live="polite"></p>
+  <p id="xp-live" class="sr-only" aria-live="polite"></p>
+  {# New-badge popups. Never focused: the dismiss button is reachable with Tab. #}
+  <div id="toasts" class="toasts" aria-live="polite"></div>
 </div>
 {{ svg_templates() }}
 {{ answer_template() }}
+{{ badge_templates() }}
 {% endblock %}
 {% block scripts %}
 <script src="https://cdn.jsdelivr.net/npm/socket.io-client@4.8.4/dist/socket.io.min.js" integrity="sha384-fBrXvbDtHoeKWJ/hcA6M+YGueiDW+h45I7V6F2kD1S8bOkrF9rZYPLVkCR6BLR/1" crossorigin="anonymous"></script>

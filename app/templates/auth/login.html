@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import shape_row, form_field, form_alert with context %}
+{% from "_macros.html" import icon, shape_row, form_field, form_alert with context %}
 {% block title %}{{ t('auth.login_page_title') }}{% endblock %}
 {% block body_class %}page-auth{% endblock %}
 {% block content %}
@@ -8,6 +8,7 @@
     {{ shape_row('shape-row--small') }}
     <h1 id="auth-title" class="auth-card__title">{{ t('auth.login_heading') }}</h1>
     <p class="auth-card__lead">{{ t('auth.login_lead') }}</p>
+    {% if claim_xp %}<p class="notice">{{ icon('flame') }}<span>{{ t('auth.claim_pending_login', xp='{:,}'.format(claim_xp)) }}</span></p>{% endif %}
     {{ form_alert(form) }}
     {# No action: posts back to this URL with its query string, so ?next= survives. #}
     <form class="stack" method="post" novalidate>
