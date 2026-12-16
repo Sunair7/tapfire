@@ -7,7 +7,7 @@ The single source of truth shared by every part of the code. If code and this fi
 | Owner | Files |
 |---|---|
 | Lead | `run.py`, `app/i18n/__init__.py`, `app/data/**`, `app/services/` (except `quiz_rules.py`), `app/routes/game.py`, `app/sockets.py`, `scripts/simulate_players.py`, `docs/**`, `requirements*.txt`, `README.md` |
-| Backend | `config.py`, `app/__init__.py`, `app/models.py`, `app/forms.py`, `app/auth.py`, `app/routes/quiz.py`, `app/routes/history.py`, `app/services/quiz_rules.py`, `app/services/history.py`, `migrations/**`, `scripts/seed_data.py`, `.env.example` |
+| Backend | `config.py`, `app/__init__.py`, `app/models.py`, `app/forms.py`, `app/auth.py`, `app/routes/quiz.py`, `app/routes/history.py`, `app/routes/profile.py`, `app/services/quiz_rules.py`, `app/services/history.py`, `migrations/**`, `scripts/seed_data.py`, `.env.example` |
 | Frontend | `app/templates/**`, `app/static/**` (except vendored files in `app/static/js/vendor/`), `app/i18n/en.json` |
 | Tests | `tests/**` |
 
@@ -424,3 +424,123 @@ Percentages are whole numbers (rounded half up). A percentage or average with no
 | `csv.answered` | Answered |
 | `csv.accuracy` | Accuracy (%) |
 | `csv.avg_time` | Average answer time (s) |
+
+## 10. Phase 4: XP, levels, badges, profiles, monthly leaderboard
+
+Decided by the lead while the user was away (2026-12-16); the user reviews them after the phase.
+
+1. XP comes only from saved games (section 9: the host was logged in). It never depends on the points a host sets, so a 2000-point quiz earns no more than a 100-point one.
+2. A host earns no XP or badges in a game they host, even if they also join it from a phone.
+3. One account can be in a game only once. A second join from the same account is refused (`already_joined`).
+4. Anonymous players in a saved game see the XP they earned and can keep it: signing up or logging in within 24 hours of the game adds it to the account (a "claim").
+5. Daily streaks count UTC days. Playing on consecutive days adds 1; a missed day resets to 1.
+6. Profiles (`/u/<username>`) and the monthly leaderboard are public. They show a username, level, title, XP, badges and game stats, never an email. Months are UTC calendar months.
+
+### Rules (`app/services/progression.py`, lead, pure: no Flask, no database)
+
+All functions take plain values or GameRecord player dicts (section 9) and are the only place these numbers live.
+
+**XP for one player in one game** (`xp_for(player, questions, questions_played, player_count)`):
+
+| Part | XP |
+|---|---|
+| Each correct answer | 10, plus a speed bonus of 0 to 10: `clamp(10 * (2 * points_awarded - points) // points, 0, 10)` (full points = 10, half points = 0) |
+| Answer streak | +5 for each correct answer that is the 3rd or later in a row. Rows run over the questions the player could answer (`first_q` to `questions_played - 1`); a wrong or missing answer breaks it |
+| Taking part | +10 if the player answered at least one question |
+| Placement | +30 for rank 1, +20 for rank 2, +10 for rank 3, only when `player_count >= 3` |
+
+**Levels** (`level_info(xp)`): reaching level L takes `50 * L * (L - 1)` XP in total (level 1 = 0, 2 = 100, 3 = 300, 4 = 600, 5 = 1000, 10 = 4500, 20 = 19000), so level L to L+1 takes `100 * L`. `level_info` returns LevelInfo:
+
+```
+{"xp": 1540, "level": 6, "title": "scholar", "into": 40, "needed": 600}   // into: XP past the start of this level; needed: XP from this level to the next
+```
+
+**Titles** (`title_for(level)`, ids; display names are `level.title.<id>`): 1 `rookie`, 3 `apprentice`, 5 `scholar`, 8 `expert`, 12 `mastermind`, 16 `genius`, 20 `legend` (each holds until the next).
+
+**Badges** (`BADGES`, in display order; display text is `badge.<code>.name` and `badge.<code>.desc`; `game_badges(player, questions_played, player_count)` returns the codes one game earns, `games_badges(games_played)` the count-based ones):
+
+| Code | Earned when |
+|---|---|
+| `first_win` | Rank 1 (ties count) in a game with at least 2 players |
+| `streak_5` | 5 correct answers in a row in one game |
+| `speed_demon` | 3 correct answers in one game, each under 2 seconds |
+| `perfect_game` | Every question correct in a game of at least 5 played questions, from question 1 |
+| `games_10` | 10 counted games played |
+
+**Daily streak** (`next_streak(streak, last_played_on, day)` returns `(streak, last_played_on)`): same day: unchanged; the day after `last_played_on`: +1; later, or never played: 1; a day before `last_played_on` (an old claim): unchanged. Pages show 0 when `last_played_on` is before yesterday (`current_streak(streak, last_played_on, today)`).
+
+A **counted game** for a user is a saved game they played with their account, that they did not host.
+
+### Live game additions (lead)
+
+- `game_state.Game.add_player(..., user_id)` raises `already_joined` if a player in the game already has that `user_id`.
+- GameRecord players gain `"pid"` (live player id; not stored) and `"claim_hash"` (sha256 hex of the player's rejoin token, for anonymous players only; `null` for linked players). GameRecord gains `"category"` (the quiz's category id, `null` for the demo).
+- `Quiz.to_game_dict()` gains `"category"`; `DEMO_QUIZ` gets `"category": "tech"`.
+- After a successful save, each player's socket gets `progress` (below). The same payload is kept on the game and is also returned in PlayerState as `"progress"` (null until then), so a phone that reconnects after the game still sees it.
+- When the game is not saved because the host was logged out, logged-in players get `progress` with `reason: "not_saved"`.
+
+New error code: `already_joined` (a join from an account that is already a player in this game).
+
+### `progress` (server to one player, after `game_over`)
+
+```
+{"xp_earned": 115,
+ "reason": null,            // null: XP added to the account. "anonymous": not logged in (claimable below).
+                            // "own_game": the player hosts this game. "not_saved": the host was logged out
+ "claimable": false,        // true only for "anonymous" with xp_earned > 0
+ "before": LevelInfo,       // null unless reason is null
+ "after": LevelInfo,        // null unless reason is null; after.level > before.level means a level-up
+ "badges": ["first_win"],   // badges first earned in this game, BADGES order; [] if none
+ "streak": 3}               // daily streak after this game; null unless reason is null
+```
+
+### Models (backend)
+
+- `users`: no new columns. The existing `xp`, `level`, `daily_streak`, `last_played_on` are used as they are. `level` always equals `level_info(xp)["level"]`.
+- `game_sessions`: add `category` (string 20, nullable), filled from the record.
+- `participants`: `xp_earned` is filled for every player, anonymous ones too (0 for a host's own account). Add `claim_hash` (string 64, nullable, indexed); set to null once claimed.
+- `badges` (id, code unique string 20, position int) holds one row per `BADGES` code, inserted by the migration. Names and descriptions live in `en.json`, not the table (section 7's name/description/icon columns are dropped).
+- `user_badges` (id, user_id → users ON DELETE CASCADE, badge_id → badges, game_session_id → game_sessions ON DELETE SET NULL nullable, awarded_at UTC), unique (user_id, badge_id).
+- Index `game_sessions (host_id, ended_at)` for `/history` (Phase 3 review note).
+
+### Service (backend, `app/services/history.py` unless noted)
+
+- `save_game(record)` also computes `xp_earned` for every participant and, in the same transaction, applies progress to each linked player who is not the host: `user.xp += xp`, `user.level`, the daily streak (day = `ended_at` UTC date), new badges (`games_badges` uses the user's counted games including this one). It sets a plain attribute `game.progress`: a list of `progress` payloads, one per record player, in record order. The lead's socket code sends them.
+- `claim(user, token)`: finds the participant whose `claim_hash` is sha256(token), `user_id` null, game ended in the last 24 hours. Refused (returns None) if none, if the user is the game's host, or if the user already has a participant in that game. Otherwise links it, applies progress the same way (streak day = the game's day), clears `claim_hash`, commits, and returns the `progress` payload.
+- `profile_stats(user)`: `games` (counted games), `wins` (rank 1 with at least 2 players), `accuracy` (correct answers / questions the player could answer, over counted games; null if none), `best_categories` (up to 3 `{category, accuracy, questions}` with at least 5 answerable questions each, best accuracy first, ties by more questions), `recent` (last 5 counted games: title, rank, player_count, score, xp_earned, ended_at).
+- `monthly_leaderboard(year, month, limit=50)`: users with the most `xp_earned` in counted games that ended in that UTC month. Rows `{rank, user_id, username, level, title, xp}`, competition ranking (equal XP shares a rank), ties ordered by username. Also `monthly_rank(user, year, month)` for a user outside the list (null if they have no XP that month).
+
+### Pages (backend: `app/routes/profile.py`; templates frontend)
+
+| Method and path | Template | Context |
+|---|---|---|
+| `GET /u/<username>` (case-insensitive, public, 404 if unknown) | `profile/show.html` | `user`, `level` (LevelInfo), `streak` (current_streak), `stats` (profile_stats), `badges` (list of `{code, earned_at or null}` in BADGES order), `is_me` |
+| `GET /profile` (login required) | none | Redirect to the user's `/u/<username>` |
+| `GET /leaderboard` (public) | `profile/leaderboard.html` | `rows` (monthly_leaderboard for the current UTC month), `month` (date of the 1st), `me` (`{rank, xp}` for the logged-in user if they are not in `rows`, else null) |
+| `POST /claim` (CSRF, 10 per minute) | none | Body `token`. Logged in: claims now, flashes, redirects to `/profile`. Logged out: keeps the token in the session (`claim`), redirects to `/signup`. Signup and login, on success, claim a pending token and flash the result |
+
+The signup page shows `auth.claim_pending` with the XP when a pending claim is valid (context `claim_xp`, else null).
+
+The site header shows the logged-in user's level (`Lv 6`) linking to `/profile`, and a "Leaderboard" link for everyone.
+
+### Player game-over screen (frontend)
+
+- `reason` null: XP earned, a bar filling from `before` to `after` (wrapping through each level-up), a level-up moment with the new title, then one popup per new badge, then the daily streak.
+- `reason` "anonymous": "You earned N XP. Sign up to keep it." with a button that POSTs `token` (the rejoin token the page already stores) and `csrf_token` to `/claim`. With no `progress` (game not saved) a logged-out player sees "Sign up to earn XP and badges" linking to `/signup`.
+- "own_game": "You hosted this game, so it doesn't count for XP." "not_saved": "This game wasn't saved, so it doesn't count for XP."
+- Reduced motion: no fill animation or popups; show the final values and badges as a list.
+
+### Strings the backend uses
+
+| Key | Text |
+|---|---|
+| `flash.claimed` | {xp} XP added to your account. |
+| `flash.claim_failed` | Those XP couldn't be added. The game may be over 24 hours old or already claimed. |
+| `auth.claim_pending` | Create an account to keep the {xp} XP you just earned. |
+| `error.already_joined` | You're already in this game on another tab or device. |
+| `level.title.<id>` | Rookie, Apprentice, Scholar, Expert, Mastermind, Genius, Legend |
+| `badge.first_win.name` / `.desc` | First Win / Finish first in a game with other players. |
+| `badge.streak_5.name` / `.desc` | On Fire / Get 5 answers right in a row. |
+| `badge.speed_demon.name` / `.desc` | Speed Demon / Answer 3 questions right in under 2 seconds each in one game. |
+| `badge.perfect_game.name` / `.desc` | Perfect Game / Get every question right in a game of 5 or more. |
+| `badge.games_10.name` / `.desc` | Regular / Play 10 games. |
