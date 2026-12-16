@@ -406,7 +406,11 @@ def test_to_game_dict_has_demo_quiz_shape(flask_app, client):
         assert set(q) == set(demo_q) | {"id"}
         same = {k: v for k, v in q.items() if k != "id"}
         assert {k: type(v) for k, v in same.items()} == {k: type(v) for k, v in demo_q.items()}
-    assert game == {"title": "Space Trivia", "questions": data["quiz"]["questions"]}
+    assert game == {
+        "title": "Space Trivia",
+        "category": data["quiz"]["category"],
+        "questions": data["quiz"]["questions"],
+    }
 
 
 def test_host_own_quiz_starts_a_live_game(flask_app, client):

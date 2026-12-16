@@ -34,7 +34,7 @@ def test_upgrade_creates_the_tables(migrated_app):
     insp = inspect(db.engine)
     assert set(insp.get_table_names()) == {
         "alembic_version", "users", "quizzes", "questions",
-        "game_sessions", "participants", "answers",
+        "game_sessions", "participants", "answers", "badges", "user_badges",
     }  # fmt: skip
     assert {c["name"] for c in insp.get_columns("users")} == {
         "id", "username", "email", "password_hash", "xp", "level", "daily_streak",
@@ -84,10 +84,11 @@ def test_upgrade_creates_the_game_history_tables(migrated_app):
     assert {c["name"] for c in insp.get_columns("game_sessions")} == {
         "id", "quiz_id", "host_id", "join_code", "status", "title", "quiz_snapshot",
         "question_count", "questions_played", "player_count", "started_at", "ended_at",
+        "category",
     }  # fmt: skip
     assert {c["name"] for c in insp.get_columns("participants")} == {
         "id", "session_id", "user_id", "nickname", "score", "rank", "correct_count",
-        "first_question", "xp_earned", "joined_at",
+        "first_question", "xp_earned", "joined_at", "claim_hash",
     }  # fmt: skip
     assert {c["name"] for c in insp.get_columns("answers")} == {
         "id", "participant_id", "question_index", "question_id", "choice", "correct",
@@ -98,8 +99,8 @@ def test_upgrade_creates_the_game_history_tables(migrated_app):
         for t in ("game_sessions", "participants", "answers")
     }
     assert nullable == {
-        "game_sessions": {"quiz_id"},
-        "participants": {"user_id"},
+        "game_sessions": {"quiz_id", "category"},
+        "participants": {"user_id", "claim_hash"},
         "answers": {"question_id", "choice"},
     }
     fks = {
@@ -116,10 +117,31 @@ def test_upgrade_creates_the_game_history_tables(migrated_app):
     }  # question_id is deliberately not a foreign key
 
 
-def test_downgrade_one_step_drops_only_the_game_history_tables(migrated_app):
+def test_downgrade_drops_progression_then_game_history(migrated_app):
+    flask_migrate.downgrade(directory=MIGRATIONS, revision="-1")
+    insp = inspect(db.engine)
+    assert set(insp.get_table_names()) == {
+        "alembic_version", "users", "quizzes", "questions",
+        "game_sessions", "participants", "answers",
+    }  # fmt: skip
+    assert "claim_hash" not in {c["name"] for c in insp.get_columns("participants")}
     flask_migrate.downgrade(directory=MIGRATIONS, revision="-1")
     assert set(inspect(db.engine).get_table_names()) == {
         "alembic_version", "users", "quizzes", "questions",
     }  # fmt: skip
     flask_migrate.upgrade(directory=MIGRATIONS)
-    assert "answers" in inspect(db.engine).get_table_names()
+    assert {"answers", "badges"} <= set(inspect(db.engine).get_table_names())
+
+
+def test_badge_rows_match_the_rules(migrated_app):
+    from app.services.progression import BADGES
+
+    rows = db.session.execute(text("SELECT code FROM badges ORDER BY position")).scalars().all()
+    assert tuple(rows) == BADGES
+
+
+def test_user_badges_are_unique_per_user(migrated_app):
+    insp = inspect(db.engine)
+    uniques = [tuple(u["column_names"]) for u in insp.get_unique_constraints("user_badges")]
+    indexes = [tuple(i["column_names"]) for i in insp.get_indexes("user_badges") if i["unique"]]
+    assert ("user_id", "badge_id") in uniques + indexes

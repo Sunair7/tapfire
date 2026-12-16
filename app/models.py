@@ -1,4 +1,5 @@
-"""Database models: users, quizzes (docs/CONTRACT.md section 8) and saved games (section 9)."""
+"""Database models: users, quizzes (docs/CONTRACT.md section 8), saved games (section 9) and
+badges (section 10)."""
 
 from datetime import UTC, datetime
 
@@ -7,6 +8,7 @@ from sqlalchemy import func
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import db, login_manager
+from .services.progression import BADGES
 
 QUESTION_FIELDS = ("text", "options", "correct", "time_limit", "points")
 
@@ -46,6 +48,7 @@ class User(UserMixin, db.Model):
     hosted_games = db.relationship(
         "GameSession", back_populates="host", cascade="all, delete-orphan"
     )
+    badges = db.relationship("UserBadge", back_populates="user", cascade="all, delete-orphan")
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password, method="scrypt")
@@ -97,6 +100,7 @@ class Quiz(db.Model):
         clients; saved games keep it as answers.question_id)."""
         return {
             "title": self.title,
+            "category": self.category,
             "questions": [
                 {"id": q.id, **{f: getattr(q, f) for f in QUESTION_FIELDS}} for q in self.questions
             ],
@@ -161,12 +165,12 @@ class GameSession(db.Model):
     quiz_id = db.Column(
         db.Integer, db.ForeignKey("quizzes.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    host_id = db.Column(
-        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
-    )
+    # Indexed with ended_at below (the /history list), which also serves host_id lookups.
+    host_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     join_code = db.Column(db.String(6), nullable=False)
     status = db.Column(db.String(10), nullable=False, default="ended")
     title = db.Column(db.String(80), nullable=False)
+    category = db.Column(db.String(20))  # the quiz's category id; null for the demo quiz
     # A full copy of the questions as played: later quiz edits never change a report.
     quiz_snapshot = db.Column(db.JSON, nullable=False)
     question_count = db.Column(db.Integer, nullable=False)
@@ -191,6 +195,12 @@ class GameSession(db.Model):
         order_by="Participant.id",
         viewonly=True,
     )
+    # No delete cascade: badges outlive the game. The ORM nulls game_session_id itself, since
+    # SQLite does not enforce ON DELETE SET NULL by default.
+    awarded_badges = db.relationship("UserBadge", back_populates="game_session")
+
+
+db.Index("ix_game_sessions_host_id_ended_at", GameSession.host_id, GameSession.ended_at)
 
 
 class Participant(db.Model):
@@ -212,6 +222,8 @@ class Participant(db.Model):
     correct_count = db.Column(db.Integer, nullable=False)
     first_question = db.Column(db.Integer, nullable=False)
     xp_earned = db.Column(db.Integer, nullable=False, default=0)
+    # sha256 hex of an anonymous player's rejoin token, until they claim the XP (section 10).
+    claim_hash = db.Column(db.String(64), index=True)
     joined_at = db.Column(UTCDateTime, nullable=False)
 
     session = db.relationship("GameSession", back_populates="participants")
@@ -239,3 +251,36 @@ class GameAnswer(db.Model):
     points_awarded = db.Column(db.Integer, nullable=False)
 
     participant = db.relationship("Participant", back_populates="answers")
+
+
+class Badge(db.Model):
+    """One row per progression.BADGES code. Names and descriptions live in en.json."""
+
+    __tablename__ = "badges"
+
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(20), nullable=False, unique=True)
+    position = db.Column(db.Integer, nullable=False)
+
+
+@db.event.listens_for(Badge.__table__, "after_create")
+def _insert_badges(table, connection, **_kw):
+    # create_all() (tests) gets the same rows the migration inserts.
+    connection.execute(table.insert(), [{"code": c, "position": i} for i, c in enumerate(BADGES)])
+
+
+class UserBadge(db.Model):
+    __tablename__ = "user_badges"
+    __table_args__ = (db.UniqueConstraint("user_id", "badge_id"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    badge_id = db.Column(db.Integer, db.ForeignKey("badges.id"), nullable=False)
+    game_session_id = db.Column(
+        db.Integer, db.ForeignKey("game_sessions.id", ondelete="SET NULL"), index=True
+    )
+    awarded_at = db.Column(UTCDateTime, nullable=False)
+
+    user = db.relationship("User", back_populates="badges")
+    badge = db.relationship("Badge")
+    game_session = db.relationship("GameSession", back_populates="awarded_badges")
