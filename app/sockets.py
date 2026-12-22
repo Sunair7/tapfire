@@ -113,6 +113,14 @@ def _close(code, round_):
     return results
 
 
+def _send_votes(game):
+    """Live poll bars for the host (players see them at results)."""
+    with game.lock:  # two votes at once must not send the older counts last
+        votes = game.poll_votes()
+        if votes:
+            socketio.emit("poll_votes", votes, to=host_room(game.code))
+
+
 def _roster_changed(game):
     """Someone joined, left, came back or was kicked: refresh the lobby and the answer count,
     and close the question if everyone still here has answered."""
@@ -120,6 +128,7 @@ def _roster_changed(game):
     round_, done = game.everyone_answered()
     if game.status == gs.QUESTION:
         socketio.emit("answer_count", game.answer_count_payload(), to=host_room(game.code))
+        _send_votes(game)  # a kicked player's vote is gone
     if done:
         socketio.start_background_task(_close, game.code, round_)
 
@@ -293,9 +302,7 @@ def answer(data):
         raise GameError("invalid")
     round_, everyone = game.submit_answer(pid, q, choice, now())
     socketio.emit("answer_count", game.answer_count_payload(), to=host_room(game.code))
-    votes = game.poll_votes()
-    if votes and votes["q"] == q:  # live bars on the big screen; players see them at results
-        socketio.emit("poll_votes", votes, to=host_room(game.code))
+    _send_votes(game)
     if everyone:
         # In a background task so this player's ack goes out before the results.
         socketio.start_background_task(_close, game.code, round_)

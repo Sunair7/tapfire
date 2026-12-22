@@ -47,7 +47,8 @@ function show(name, spoken) {
   for (const v of views) v.hidden = v.id !== SECTIONS[name];
   $('h-top-join').hidden = name === 'lobby' || name === 'lost';
   syncControls();
-  if (changed) $(SECTIONS[name]).querySelector('[tabindex="-1"]')?.focus({ preventScroll: true });
+  // After a poll the next question opens in the same section.
+  if (changed || name === 'question') $(SECTIONS[name]).querySelector('[tabindex="-1"]')?.focus({ preventScroll: true });
   if (spoken) announce(live, spoken);
 }
 

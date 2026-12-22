@@ -145,6 +145,7 @@ function applyState(s, isRejoin) {
     return showProgress(s.progress);
   }
   if (s.status === 'lobby') return showLobby();
+  if (s.status === 'question' && s.q <= resultsQ) return; // the results overtook this ack
   currentQ = Math.max(currentQ, s.q);
   if (s.question) lastQuestion = s.question;
   if (s.choice != null) answered = { q: s.q, choice: s.choice };
@@ -157,8 +158,8 @@ function applyState(s, isRejoin) {
     return showMsg('late');
   }
   if (s.status === 'results' && s.results) {
-    // A fresh join during results has no question of its own yet.
-    if (isRejoin) return showResult(s.results, true);
+    // Someone who joined after this question opened has no result for it.
+    if (isRejoin && s.question) return showResult(s.results, true);
     return showMsg('late');
   }
   showMsg('late');

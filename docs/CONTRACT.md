@@ -73,7 +73,7 @@ The server identifies the sender by socket, never by an id in the payload. Host 
 | `game_over` | `game:<code>` | `GameOverPayload` |
 | `kicked` | that player's socket | `{}`. The server then disconnects it; the token stops working |
 | `game_saved` | `host:<code>` | `{"report_url": "/history/12"}`. Sent after `game_over` once the results are in the database (Phase 3). Never sent for games that are not saved |
-| `poll_votes` | `host:<code>` | `{"q": 2, "counts": [3, 5, 0, 1]}`. Phase 5: sent after each vote on an open **poll** question, so the big screen shows live bars. Never sent for quiz questions |
+| `poll_votes` | `host:<code>` | `{"q": 2, "counts": [3, 5, 0, 1]}`. Phase 5: sent after each vote on an open **poll** question (and when the player list changes), so the big screen shows live bars. Never sent for quiz questions |
 | `progress` | that player's socket | Phase 4, see section 10 |
 
 A successful `rejoin` disconnects any older socket of the same player (another tab, or a half-dead connection), so only one socket speaks for a player.
@@ -613,7 +613,7 @@ My quizzes links each played quiz to its stats page.
 ### Screens (frontend)
 
 - Editor: each question has a Quiz question / Poll switch. A poll hides the right-answer picker and the points.
-- Host: a poll shows a "Poll" tag and bars that grow as `poll_votes` arrive. Its results show the bars with no right answer marked; Next skips the leaderboard. `poll_only` final: a thank-you screen with how many took part.
+- Host: a poll shows a "Poll" tag and bars that grow as `poll_votes` arrive. Its results show the bars with no right answer marked; Next skips the leaderboard. `poll_only` final: a thank-you screen with how many joined.
 - Player: a poll says "Vote" and shows no points; after voting, "Vote counted"; its results show the bars with the player's pick marked, and no right/wrong or points. `poll_only` final: "Thanks for voting!".
 - Report and analytics pages: polls get a "Poll" tag and vote bars, no correct %.
 

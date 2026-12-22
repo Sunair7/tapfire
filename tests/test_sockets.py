@@ -663,7 +663,13 @@ def test_poll_votes_reach_only_the_host_until_the_results(host, players, monkeyp
     state = host.emit("host_join", {"code": host.code}, callback=True)
     assert state["state"]["votes"] == votes
 
+    # A kicked player's vote leaves the bars at once.
+    assert bob.emit("answer", {"q": 0, "choice": 0}, callback=True) == {"ok": True}
+    inbox(host)
+    assert host.emit("kick", {"player_id": bob.pid}, callback=True) == {"ok": True}
+    assert inbox(host)["poll_votes"][-1] == {"q": 0, "counts": votes}
+
     assert host.emit("reveal", {"code": host.code}, callback=True)["ok"] is True
-    results = inbox(bob)["results"][0]
+    results = inbox(cyd)["results"][0]
     assert results["correct"] is None and results["counts"] == votes
     assert {s["score"] for s in results["standings"]} == {0}

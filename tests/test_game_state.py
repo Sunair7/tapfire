@@ -2,6 +2,8 @@
 
 import hashlib
 import re
+import threading
+import time
 
 import pytest
 
@@ -828,3 +830,40 @@ def test_poll_only_final():
     g.end(T0 + 4)
     assert g.final["poll_only"] is False
     assert g.final["standings"][0]["score"] > 0  # Ana answered the quiz question right
+
+
+def test_a_kicked_voter_leaves_the_counts():
+    g, (ana, bob, _) = poll_game()
+    g.submit_answer(ana.pid, 0, 1, T0 + 1)
+    g.submit_answer(bob.pid, 0, 2, T0 + 1)
+    g.kick(ana.pid)
+    assert g.poll_votes()["counts"] == [0, 0, 1]
+    assert err(g.submit_answer, ana.pid, 0, 1, T0 + 2) == "not_joined"
+    assert g.close_question(g.round, T0 + 3)["counts"] == [0, 0, 1]
+
+
+def test_votes_racing_the_close_are_counted_or_refused():
+    for _ in range(20):
+        g, players = poll_game([f"Bot {i}" for i in range(12)])
+        acks = []  # (choice, error code or None)
+        gate = threading.Barrier(len(players) + 1)
+
+        def vote(p, g=g, gate=gate, acks=acks):
+            gate.wait()
+            try:
+                g.submit_answer(p.pid, 0, p.seq % 3, T0 + 1)
+                acks.append((p.seq % 3, None))
+            except GameError as e:
+                acks.append((p.seq % 3, e.code))
+
+        threads = [threading.Thread(target=vote, args=(p,)) for p in players]
+        for t in threads:
+            t.start()
+        gate.wait()
+        while not acks:  # close in the middle of the votes, not before them
+            time.sleep(0)
+        counts = g.close_question(g.round, T0 + 1)["counts"]
+        for t in threads:
+            t.join()
+        assert len(acks) == 12 and {code for _, code in acks} <= {None, "not_open"}
+        assert counts == [acks.count((k, None)) for k in range(3)]
