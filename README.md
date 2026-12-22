@@ -2,9 +2,45 @@
 
 A live quiz game for a room full of phones. The host puts a join code on the big screen, players join from their phones, answer timed questions, and a leaderboard updates after every round.
 
-**Status:** Phase 5 of 6. Live games, accounts, a quiz editor with quiz and poll questions, game history with full reports, and progression: players with an account earn XP, levels, badges and a daily streak, shown on a public profile and a monthly leaderboard. Anonymous players can keep a game's XP by signing up afterwards. Hosts get statistics for each quiz across all its games. Deployment comes in Phase 6.
+![A full game: the big screen on the left, one player's phone on the right](docs/img/gameplay.gif)
 
-Built with Flask, Flask-SocketIO, vanilla JavaScript and plain CSS. No front-end framework, no build step.
+**Status:** everything runs locally. Public hosting is the next step, on its own branch.
+
+## Features
+
+- **Live games:** a 6-digit code and a QR code to join, a lobby that fills as people arrive, a server-side timer, a speed bonus, a leaderboard after each question and a podium with confetti.
+- **Quiz questions and polls** in the same quiz. Poll votes move live on the big screen.
+- **Quiz editor** with 19 categories, 2 to 4 answers, a time limit and points for each question. It refuses to overwrite newer edits from another tab.
+- **No account needed to play.** Players with an account earn XP, levels, badges and a daily streak, shown on a public profile and a monthly leaderboard. Anyone else can sign up after a game and keep its XP.
+- **Reports for hosts:** every hosted game is saved with standings and per-question results, plus CSV export and statistics for each quiz across all its games.
+- **Made for bad Wi-Fi:** a dropped phone rejoins with its score, and so does the host screen.
+- **Accessible:** every answer has a shape as well as a colour, the host screen works from the keyboard, and reduced-motion settings are respected.
+- **Hardened:** strict Content-Security-Policy, CSRF tokens, hashed passwords, rate limits on pages and socket events, a nickname filter and a kick button.
+
+## Screenshots
+
+| Lobby | Live poll |
+| --- | --- |
+| ![Lobby with the join code, a QR code and seven players](docs/img/lobby.png) | ![Poll with vote bars filling in](docs/img/poll.png) |
+| **Final results** | **Quiz editor** |
+| ![Podium with the top three and confetti](docs/img/podium.png) | ![Editing a poll question](docs/img/editor.png) |
+| **Quiz statistics** | **Player profile** |
+| ![Accuracy and the hardest questions of a quiz](docs/img/stats.png) | ![Level, streak and badges of a player](docs/img/profile.png) |
+
+On a phone:
+
+![Phone screens: a question, a correct answer, poll results and the final score with XP](docs/img/phones.png)
+
+## Tech stack
+
+| Part | Choice |
+| --- | --- |
+| Server | Python, Flask, Flask-SocketIO in threading mode |
+| Data | SQLAlchemy and Flask-Migrate; SQLite in development, PostgreSQL planned for production |
+| Accounts and safety | Flask-Login, Flask-WTF, Flask-Limiter, Flask-Talisman |
+| Pages | Jinja2, plain CSS, vanilla JavaScript modules. No front-end framework, no build step |
+| Browser libraries | Socket.IO client, canvas-confetti, ZzFX for generated sounds |
+| Tests | pytest, plus a bot script that plays full games over real sockets |
 
 ## Run it locally (Windows PowerShell)
 
@@ -91,6 +127,15 @@ migrations/            database migrations (Flask-Migrate)
 scripts/seed_data.py   demo accounts, quizzes, players and games
 scripts/simulate_players.py   bot players for load tests and demos
 tests/                 pytest suite
-docs/                  contract and architecture
+docs/                  contract, architecture and README images
 config.py, run.py
 ```
+
+## What I'd improve
+
+- **More than one server process.** Live games are in memory, so one process runs them all, and a restart ends them. Moving `game_state.py` to Redis would fix both.
+- **Password reset by email.** Today a forgotten password means a new account.
+- **A daily XP cap.** Someone with several accounts could farm XP.
+- **Faster quiz statistics.** They read every saved game of a quiz, which is fine for hundreds of games but not for many thousands.
+- **More question types and public quizzes.** Multi-select, short text and images, plus sharing with a report button.
+- **Wider testing.** The screens were checked at phone, laptop and projector sizes in Chromium. Real phones, Safari and a screen reader still need a pass.
