@@ -114,9 +114,11 @@ A successful `rejoin` disconnects any older socket of the same player (another t
  "final": GameOverPayload|null}         // status == ended
 
 // PlayerState
-{"status": "lobby|question|results|ended", "q": -1, "total": 5, "score": 0,
+{"status": "lobby|question|results|ended", "q": -1, "total": 5,
+ "score": 0,                             // without the open question's points, so it never hints at the answer
  "answered": false,                      // already answered the open question
- "question": QuestionPayload|null,       // only if open, this player is eligible and has not answered
+ "choice": 1|null,                       // this player's own pick, status == question or results
+ "question": QuestionPayload|null,       // status == question or results, if this player was eligible
  "results": ResultsPayload|null,         // status == results
  "final": GameOverPayload|null}          // status == ended
 ```
@@ -586,14 +588,14 @@ Every question gains `"type"`: `"mc"` or `"poll"`. A poll has `"correct": null` 
 ### Models and service (backend)
 
 - `participants.answerable` (int, not null): quiz questions this player could answer (from `first_question` to the last played, polls left out). The migration backfills `questions_played - first_question` (older games had no polls).
-- Reports (`build_report`): each question gains `"type"`; a poll's `correct_pct` is null and it never counts as hardest. Player and summary accuracy use quiz questions only. CSV likewise.
+- Reports (`build_report`): each question gains `"type"`; a poll's `correct_pct` is null and it never counts as hardest. Player accuracy, answered count and average time, and summary accuracy, use quiz questions only. CSV likewise.
 - `profile_stats` accuracy and best categories divide by `answerable`.
 - `quiz_stats(quiz)` for the analytics page:
 
 ```
 {"games": 4, "players": 37, "accuracy": 68|null, "last_played": datetime|null,
  "hardest": [question ids, lowest correct_pct first, up to 3, quiz questions with answers only],
- "questions": [{"id", "type", "text", "options", "answers": 41, "correct_pct": 55|null,
+ "questions": [{"id", "type", "text", "options", "answers": 41, "correct_pct": 55|null,   // of the players who could answer
                 "avg_ms": 6200|null,
                 "votes": [12, 3, 0]|null}]}   // polls only: counts per current option, from games whose
                                               // saved copy had the same options in the same order

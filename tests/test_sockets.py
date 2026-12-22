@@ -40,7 +40,8 @@ HOST_STATE_KEYS = {
     "final",
 }
 PLAYER_STATE_KEYS = {
-    "status", "q", "total", "score", "answered", "question", "results", "final", "progress",
+    "status", "q", "total", "score", "answered", "choice", "question", "results", "final",
+    "progress",
 }  # fmt: skip
 NAMES = ["Ana", "Bob", "Cyd"]
 
@@ -430,6 +431,7 @@ def test_lobby_update_on_join_and_disconnect(host, connect):
         "total": 5,
         "score": 0,
         "answered": False,
+        "choice": None,
         "question": None,
         "results": None,
         "final": None,
@@ -489,7 +491,8 @@ def test_rejoin_after_disconnect(host, players, clock, connect):
     other_tab = connect()
     ack = other_tab.emit("rejoin", {"code": host.code, "token": ana.token}, callback=True)
     state = ack["state"]
-    assert (state["answered"], state["question"], state["score"]) == (True, None, 925)
+    assert (state["answered"], state["choice"], state["score"]) == (True, 0, 0)
+    assert "correct" not in state["question"]
     assert not tab.is_connected()  # the server closes the replaced socket
     assert gs.get_game(host.code).players[ana.pid].connected
 

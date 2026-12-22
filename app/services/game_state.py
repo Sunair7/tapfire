@@ -439,15 +439,19 @@ class Game:
         with self.lock:
             player = self.players[pid]
             open_ = self.status == QUESTION
-            answered = open_ and self.q in player.answers
-            can_answer = open_ and player.first_q <= self.q and not answered
+            # Also during results, so a reloaded page can name the options and mark the pick.
+            seen = self.status in (QUESTION, RESULTS) and player.first_q <= self.q
+            mine = player.answers.get(self.q) if seen else None
+            answered = open_ and mine is not None
             return {
                 "status": self.status,
                 "q": self.q,
                 "total": len(self.questions),
-                "score": player.score,
+                # Without the open question's points: they would give away the answer early.
+                "score": player.score - (mine.points if answered else 0),
                 "answered": answered,
-                "question": self.question_payload(now) if can_answer else None,
+                "choice": mine and mine.choice,
+                "question": self.question_payload(now) if seen else None,
                 "results": self.last_results if self.status == RESULTS else None,
                 "final": self.final if self.status == ENDED else None,
                 "progress": self.progress.get(pid),

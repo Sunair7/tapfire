@@ -52,7 +52,8 @@ HOST_KEYS = {
     "final",
 }
 PLAYER_KEYS = {
-    "status", "q", "total", "score", "answered", "question", "results", "final", "progress",
+    "status", "q", "total", "score", "answered", "choice", "question", "results", "final",
+    "progress",
 }  # fmt: skip
 
 
@@ -581,6 +582,7 @@ def test_player_state_in_every_status():
         "total": 2,
         "score": 0,
         "answered": False,
+        "choice": None,
         "question": None,
         "results": None,
         "final": None,
@@ -595,11 +597,15 @@ def test_player_state_in_every_status():
 
     g.submit_answer(a.pid, 0, 0, T0 + 2)
     ps = g.player_state(a.pid, T0 + 3)
-    assert ps["answered"] is True and ps["question"] is None and ps["score"] == 950
+    assert (ps["answered"], ps["choice"], ps["question"]["q"]) == (True, 0, 0)
+    assert ps["score"] == 0 and a.score == 950  # the new points would reveal the answer
 
     res = g.close_question(None, T0 + 4)
     ps = g.player_state(a.pid, T0 + 4)
     assert ps["status"] == "results" and ps["results"] == res and ps["answered"] is False
+    assert (ps["choice"], ps["question"]["q"], ps["score"]) == (0, 0, 950)
+    ps = g.player_state(late.pid, T0 + 4)
+    assert (ps["choice"], ps["question"]) == (None, None)
 
     g.end(T0 + 5)
     ps = g.player_state(a.pid, T0 + 5)
