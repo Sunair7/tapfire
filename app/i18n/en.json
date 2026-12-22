@@ -117,6 +117,7 @@
   "host.end_confirm": "End game",
   "host.new_game": "New game",
   "host.view_report": "View full report",
+  "host.save_failed": "This game could not be saved, so it has no report and gives no XP.",
   "host.no_history": "Log in before you host to keep a report of your games.",
 
   "error.page_title": "Error {status} · Tapfire",
@@ -278,7 +279,7 @@
   "report.quiz_gone": "The quiz behind this game was deleted. The report keeps its own copy of the questions.",
   "report.delete": "Delete report",
   "report.delete_title": "Delete this report?",
-  "report.delete_body": "The scores and answers of this game are gone for good. The quiz itself stays. This can't be undone.",
+  "report.delete_body": "This game leaves your history and its report can't be opened again. Players keep the XP they earned, and the quiz itself stays. This can't be undone.",
   "report.delete_confirm": "Delete report",
   "report.summary_heading": "Summary",
   "report.stat_players": "Players",

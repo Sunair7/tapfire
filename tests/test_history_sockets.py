@@ -285,7 +285,9 @@ def test_save_failure_still_ends_the_game(
     with caplog.at_level(logging.ERROR, logger="app.sockets"):
         assert host.emit("end", {}, callback=True) == OK
     assert "could not save game" in caplog.text
-    assert [name for name, _ in received(host)] == ["game_over"]
+    events = received(host)
+    assert [name for name, _ in events] == ["game_over", "game_saved"]
+    assert events[1][1] == {"report_url": None}
     assert "game_over" in inbox(ana)
     assert count(flask_app, GameSession) == 0 and count(flask_app, Participant) == 0
     state = host.emit("host_join", {"code": host.code}, callback=True)["state"]

@@ -474,4 +474,7 @@ function setReport(url) {
   syncControls();
 }
 
-socket.on('game_saved', (p) => setReport(p?.report_url));
+socket.on('game_saved', (p) => {
+  setReport(p?.report_url);
+  if (!p?.report_url) setMsg(t('host.save_failed'));
+});

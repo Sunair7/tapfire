@@ -165,7 +165,9 @@ def test_every_player_gets_progress_after_a_saved_game(
 
     # Bob signs up and keeps his XP with the token his page stored.
     bob_http = logged_in(flask_app, make_user("bob"))
-    assert bob_http.post("/claim", data={"token": bob.token}).headers["Location"] == "/profile"
+    assert (
+        bob_http.post("/claim", data={"token": bob.token}).headers["Location"] == "/profile#claimed"
+    )
     assert flashes(bob_http) == [("success", t("flash.claimed", xp=49))]
 
 
@@ -240,7 +242,7 @@ def test_save_failure_sends_no_progress_and_leaves_accounts_untouched(
     drain(host, ana_sock, bob)
     assert host.emit("end", {}, callback=True) == OK
 
-    assert [name for name, _ in received(host)] == ["game_over"]
+    assert [name for name, _ in received(host)] == ["game_over", "game_saved"]
     # Logged-in players learn the game didn't count; anonymous ones get nothing to claim.
     assert [name for name, _ in received(ana_sock)] == ["game_over", "progress"]
     assert [name for name, _ in received(bob)] == ["game_over"]
