@@ -1,11 +1,13 @@
 """Saved games: write a GameRecord, build reports, CSV and dashboard numbers
-(docs/CONTRACT.md section 9); XP, badges, claims, profiles and the leaderboard (section 10)."""
+(docs/CONTRACT.md section 9); XP, badges, claims, profiles and the leaderboard (section 10);
+per-quiz analytics (section 11)."""
 
 import hashlib
 import threading
+from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import case, func, insert, select
+from sqlalchemy import case, cast, func, insert, select
 
 from .. import db
 from ..i18n import t
@@ -24,6 +26,7 @@ from .progression import (
     BADGES,
     game_badges,
     games_badges,
+    is_poll,
     level_info,
     next_streak,
     title_for,
@@ -109,7 +112,7 @@ def _apply_progress(game, linked):
         user.xp += xp
         after = level_info(user.xp)
         user.level = after["level"]
-        if player["answers"]:  # joining without answering keeps no streak alive
+        if xp:  # a counted game: joining without answering keeps no streak alive
             user.daily_streak, user.last_played_on = next_streak(
                 user.daily_streak, user.last_played_on, day
             )
@@ -188,6 +191,7 @@ def _save_game(record):
                 rank=p["rank"],
                 correct_count=p["correct_count"],
                 first_question=p["first_q"],
+                answerable=sum(not is_poll(q) for q in questions[p["first_q"] : played]),
                 xp_earned=xp,
                 claim_hash=claim_hash,
                 joined_at=p["joined_at"],
@@ -298,17 +302,18 @@ def build_report(game):
     first, or this runs one query per participant."""
     played = game.questions_played
     players = game.participants
+    polls = {i for i, q in enumerate(game.quiz_snapshot) if is_poll(q)}
     standings = []
     for p in players:
-        times = [a.time_taken_ms for a in p.answers]
+        times = [a.time_taken_ms for a in p.answers if a.question_index not in polls]
         standings.append(
             {
                 "rank": p.rank,
                 "nickname": p.nickname,
                 "score": p.score,
                 "correct_count": p.correct_count,
-                "answered": len(p.answers),
-                "accuracy": pct(sum(a.correct for a in p.answers), played - p.first_question),
+                "answered": len(times),
+                "accuracy": pct(sum(a.correct for a in p.answers), p.answerable),
                 "avg_ms": ratio(sum(times), len(times)),
                 "has_account": p.user_id is not None,
             }
@@ -324,6 +329,7 @@ def build_report(game):
     hardest = None
     total_correct = total_eligible = 0
     for i, q in enumerate(game.quiz_snapshot):
+        q = {"type": "mc", **q}  # games saved before polls existed have no type
         info = {"index": i, **{k: q[k] for k in QUESTION_FIELDS}}
         if i >= played:
             questions.append({**info, "played": False})
@@ -340,10 +346,12 @@ def build_report(game):
             counts=counts,
             no_answer=eligible - len(answers),
             answered=len(answers),
-            correct_pct=pct(correct, eligible),
+            correct_pct=None if is_poll(q) else pct(correct, eligible),
             avg_ms=ratio(sum(a.time_taken_ms for a in answers), len(answers)),
         )
         questions.append(info)
+        if is_poll(q):
+            continue
         total_correct += correct
         total_eligible += eligible
         if eligible and (
@@ -404,15 +412,111 @@ def play_counts(user_id):
     return {quiz_id: {"count": n, "last_played": last} for quiz_id, n, last in rows}
 
 
+def quiz_stats(quiz):
+    """Analytics over the owner's saved games of this quiz, without deleted reports. Always
+    the same few queries: the database groups the answers per game, question and choice."""
+    mine = (
+        GameSession.quiz_id == quiz.id,
+        GameSession.host_id == quiz.owner_id,
+        GameSession.host_deleted_at.is_(None),
+    )
+    games = db.session.execute(
+        select(
+            GameSession.id,
+            GameSession.quiz_snapshot,
+            GameSession.questions_played,
+            GameSession.player_count,
+            GameSession.ended_at,
+        ).where(*mine)
+    ).all()
+
+    joined = defaultdict(list)  # game id: [(first question, players)]
+    total_correct = total_answerable = 0
+    for game_id, first, players, correct, answerable in db.session.execute(
+        select(
+            Participant.session_id,
+            Participant.first_question,
+            func.count(),
+            func.sum(Participant.correct_count),
+            func.sum(Participant.answerable),
+        )
+        .join(Participant.session)
+        .where(*mine)
+        .group_by(Participant.session_id, Participant.first_question)
+    ):
+        joined[game_id].append((first, players))
+        total_correct += correct
+        total_answerable += answerable
+
+    answered = defaultdict(list)  # (game id, question id): [(choice, answers, correct, ms)]
+    choice = cast(GameAnswer.choice, db.String)  # PostgreSQL cannot group by a json column
+    for game_id, question_id, *row in db.session.execute(
+        select(
+            Participant.session_id,
+            GameAnswer.question_id,
+            choice,
+            func.count(),
+            func.sum(case((GameAnswer.correct, 1), else_=0)),
+            func.sum(GameAnswer.time_taken_ms),
+        )
+        .join(GameAnswer.participant)
+        .join(Participant.session)
+        .where(*mine)
+        .group_by(Participant.session_id, GameAnswer.question_id, choice)
+    ):
+        answered[game_id, question_id].append(row)
+
+    # Where each question stood in each game's own copy of the quiz.
+    places = [
+        (g.id, {q.get("id"): (i, q) for i, q in enumerate(g.quiz_snapshot[: g.questions_played])})
+        for g in games
+    ]
+    questions = []
+    for q in quiz.to_game_dict()["questions"]:
+        answers = correct = eligible = ms = 0
+        votes = {str(k): 0 for k in range(len(q["options"]))}
+        for game_id, place in places:
+            i, old = place.get(q["id"], (None, None))
+            # Votes are not wrong answers, nor answers votes, if the host switched the type.
+            if old is None or is_poll(old) != is_poll(q):
+                continue
+            eligible += sum(players for first, players in joined[game_id] if first <= i)
+            for picked, n, right, time in answered[game_id, q["id"]]:
+                answers += n
+                correct += right
+                ms += time
+                if picked in votes and old["options"] == q["options"]:
+                    votes[picked] += n
+        questions.append(
+            {
+                "id": q["id"],
+                "type": q["type"],
+                "text": q["text"],
+                "options": q["options"],
+                "answers": answers,
+                "correct_pct": None if is_poll(q) else pct(correct, eligible),
+                "avg_ms": ratio(ms, answers),
+                "votes": list(votes.values()) if is_poll(q) else None,
+            }
+        )
+    ranked = sorted(
+        (q for q in questions if q["answers"] and not is_poll(q)), key=lambda q: q["correct_pct"]
+    )
+    return {
+        "games": len(games),
+        "players": sum(g.player_count for g in games),
+        "accuracy": pct(total_correct, total_answerable),
+        "last_played": max((g.ended_at for g in games), default=None),
+        "hardest": [q["id"] for q in ranked[:3]],
+        "questions": questions,
+    }
+
+
 def _counted(user_id):
     """Conditions for a user's counted games: saved games they played with their account, did
     not host, and answered at least one question in (taking part alone earns XP, so xp > 0).
     Join Participant to GameSession first."""
     return Participant.user_id == user_id, GameSession.host_id != user_id, Participant.xp_earned > 0
-
-
-def _answerable():
-    return GameSession.questions_played - Participant.first_question
 
 
 def profile_stats(user):
@@ -434,7 +538,7 @@ def profile_stats(user):
                 0,
             ),
             func.coalesce(func.sum(Participant.correct_count), 0),
-            func.coalesce(func.sum(_answerable()), 0),
+            func.coalesce(func.sum(Participant.answerable), 0),
         )
         .join(Participant.session)
         .where(*counted)
@@ -443,12 +547,12 @@ def profile_stats(user):
         select(
             GameSession.category,
             func.sum(Participant.correct_count),
-            func.sum(_answerable()),
+            func.sum(Participant.answerable),
         )
         .join(Participant.session)
         .where(*counted, GameSession.category.is_not(None))
         .group_by(GameSession.category)
-        .having(func.sum(_answerable()) >= 5)
+        .having(func.sum(Participant.answerable) >= 5)
     ).all()
     best = sorted(
         (

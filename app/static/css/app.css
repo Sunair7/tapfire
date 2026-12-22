@@ -678,7 +678,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .opt__count { min-width: 2ch; font: 800 1em/1 var(--font-display); font-variant-numeric: tabular-nums; text-align: right; }
 
-.h-round.is-results .opt__stats { display: flex; }
+.h-round.is-results .opt__stats, .h-round.is-poll .opt__stats { display: flex; }
 .opt.is-correct .opt__check { display: grid; animation: pop var(--dur-slow) var(--ease-out); }
 .opt.is-correct { box-shadow: 0 0 0 .14em var(--bg), 0 0 0 .3em var(--c); }
 .opt.is-dim { background: var(--surface-2); color: var(--text-muted); box-shadow: none; }
@@ -1085,7 +1085,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .answer-row__shape { width: 2.5rem; height: 2.5rem; }
 .answer-row__shape .shape { width: 1.2rem; height: 1.2rem; }
 .answer-row__input { min-height: 48px; padding: .55rem .85rem; font-size: 1rem; }
-.answer-row:has(.correct__input:checked) .answer-row__input:not([aria-invalid="true"]) { border-color: var(--success); }
+.q-card:not(.is-poll) .answer-row:has(.correct__input:checked) .answer-row__input:not([aria-invalid="true"]) { border-color: var(--success); }
 .answer-row__remove { width: 44px; height: 44px; }
 .answer-row__error { grid-column: 2 / -1; }
 
@@ -1615,3 +1615,40 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .toast__name { font: 800 1.2rem/1.2 var(--font-display); }
 .toast__desc { color: var(--text-muted); font-size: .9rem; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-1rem) scale(.96); } }
+
+/* ==== Phase 5: polls and quiz analytics ==================================== */
+
+.tag--poll { border: 1px solid var(--brand-2); background: transparent; color: var(--brand-2); }
+
+/* editor: Quiz question / Poll switch. The real radio covers its half, so it gets clicks and focus. */
+.q-type { display: flex; width: fit-content; max-width: 100%; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+.q-type__option { position: relative; display: grid; }
+.q-type__input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.q-type__option span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: .4em 1.1em;
+  border: 2px solid transparent; /* shows which half is on in forced-colors mode */
+  border-radius: calc(var(--radius) - 4px);
+  color: var(--text-muted);
+  font-weight: 700;
+  transition: background-color var(--dur-fast), color var(--dur-fast);
+}
+.q-type__option:hover span { color: var(--text); }
+.q-type__input:checked + span { border-color: var(--brand-2); background: var(--surface-2); color: var(--text); }
+.q-type__input:focus-visible + span { box-shadow: var(--focus-ring); }
+.q-type__input[aria-invalid="true"] + span { border-color: var(--danger); }
+.is-poll .quiz-only { display: none; }
+
+/* host: thank-you screen after a poll-only game */
+.thanks { display: grid; justify-items: center; gap: 1.5em; text-align: center; }
+.thanks .shape-tile { width: 4.5em; height: 4.5em; }
+.thanks .shape-tile .shape { width: 2.2em; height: 2.2em; }
+.thanks__title { font-size: 4.5em; }
+.thanks__count { color: var(--text-muted); font-size: 2em; font-weight: 600; }
+
+/* player: poll results */
+.p-votes { width: 100%; margin-top: .5rem; text-align: left; }
+.p-votes .rq-opt { background: var(--surface); }
+.p-votes .rq-opt.is-mine { border-color: var(--brand-2); }

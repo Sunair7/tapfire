@@ -1,4 +1,4 @@
-"""Create the demo user, four sample quizzes, eight demo players and ten games this month
+"""Create the demo user, five sample quizzes, eight demo players and ten games this month
 hosted by demo. Safe to run again: it only adds what is missing.
 
     flask db upgrade
@@ -26,6 +26,7 @@ from app import create_app, db  # noqa: E402
 from app.data.demo_quiz import DEMO_QUIZ  # noqa: E402
 from app.models import Quiz, User, utcnow  # noqa: E402
 from app.services.history import save_game  # noqa: E402
+from app.services.progression import is_poll  # noqa: E402
 from app.services.quiz_rules import validate_quiz  # noqa: E402
 from app.services.scoring import points_for  # noqa: E402
 
@@ -42,6 +43,10 @@ def mc(text, options, correct, time_limit=20, points=1000):
         "time_limit": time_limit,
         "points": points,
     }
+
+
+def poll(text, options, time_limit=20):
+    return {"type": "poll", "text": text, "options": options, "time_limit": time_limit}
 
 
 QUIZZES = [
@@ -152,6 +157,34 @@ QUIZZES = [
             ),
         ],
     },
+    {
+        "title": "Movie Night",
+        "description": "Vote on the film and the snack, with some movie trivia in between.",
+        "category": "tv_movies",
+        "questions": [
+            poll("What should we watch tonight?", ["Comedy", "Action", "Horror", "Animation"]),
+            mc("Who directed Jaws?", ["George Lucas", "Steven Spielberg", "Ridley Scott"], 1),
+            mc(
+                "What kind of fish is Nemo in Finding Nemo?",
+                ["Clownfish", "Goldfish", "Pufferfish", "Blue tang"],
+                0,
+                time_limit=15,
+            ),
+            mc(
+                "True or false: Toy Story was Pixar's first feature film.",
+                ["True", "False"],
+                0,
+                time_limit=10,
+            ),
+            mc(
+                "Which film won the first Academy Award for Best Animated Feature?",
+                ["Monsters, Inc.", "Shrek", "Spirited Away", "Ice Age"],
+                1,
+                points=2000,
+            ),
+            poll("Which snack wins?", ["Popcorn", "Nachos", "Candy"], time_limit=10),
+        ],
+    },
 ]
 
 
@@ -181,9 +214,9 @@ def play(rng, quiz, players, skill, ended_at):
             if rng.random() < 0.08:
                 continue  # no answer in time
             limit = q["time_limit"] * 1000
-            correct = rng.random() < skill[user.id]
+            correct = not is_poll(q) and rng.random() < skill[user.id]
             time_ms = int(limit * rng.uniform(0.08, 0.8))
-            wrong = [k for k in range(len(q["options"])) if k not in q["correct"]]
+            wrong = [k for k in range(len(q["options"])) if k not in (q["correct"] or [])]
             answers.append(
                 {
                     "q": i,

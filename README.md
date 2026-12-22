@@ -20,7 +20,7 @@ python scripts/seed_data.py
 python run.py
 ```
 
-`flask db upgrade` creates the SQLite database in `instance/`. `seed_data.py` adds a `demo` account with four quizzes, plus 8 demo players (ava, ben, cleo, dmitri, esme, finn, gia, hugo) and 10 games this month so the leaderboard and profiles have something to show. They all share one password, printed once unless you set `SEED_PASSWORD` in `.env`.
+`flask db upgrade` creates the SQLite database in `instance/`. `seed_data.py` adds a `demo` account with five quizzes, plus 8 demo players (ava, ben, cleo, dmitri, esme, finn, gia, hugo) and 10 games this month so the leaderboard and profiles have something to show. They all share one password, printed once unless you set `SEED_PASSWORD` in `.env`.
 
 The server prints two addresses:
 

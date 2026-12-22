@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, shape_row, poll_tag, result_options with context %}
+{% block title %}{{ t('stats.page_title', title=quiz.title) }}{% endblock %}
+{% block body_class %}page-stats{% endblock %}
+{% block content %}
+<main class="page">
+  <a class="back-link" href="/quizzes">{{ icon('arrow-left') }}<span>{{ t('nav.my_quizzes') }}</span></a>
+
+  <header class="report-head">
+    <h1 class="page__title report-head__title">{{ quiz.title }}</h1>
+    {% if stats.last_played %}
+    <ul class="report-meta">
+      <li>{{ icon('history') }}<time datetime="{{ stats.last_played.isoformat() }}" data-relative data-key="stats.last_played">{{ t('stats.last_played', time=stats.last_played.strftime('%Y-%m-%d')) }}</time></li>
+    </ul>
+    {% endif %}
+  </header>
+
+  {% if stats.games %}
+  <section aria-labelledby="summary-title">
+    <h2 id="summary-title" class="sr-only">{{ t('report.summary_heading') }}</h2>
+    <dl class="stat-tiles">
+      <div class="stat-tile"><dt class="stat-tile__label">{{ t('dash.stat_games') }}</dt><dd class="stat-tile__value">{{ '{:,}'.format(stats.games) }}</dd></div>
+      <div class="stat-tile"><dt class="stat-tile__label">{{ t('report.stat_players') }}</dt><dd class="stat-tile__value">{{ '{:,}'.format(stats.players) }}</dd></div>
+      <div class="stat-tile"><dt class="stat-tile__label">{{ t('report.stat_accuracy') }}</dt><dd class="stat-tile__value">{{ t('report.percent', n=stats.accuracy) if stats.accuracy is not none else t('report.none') }}</dd></div>
+    </dl>
+  </section>
+
+  {# A question everyone got right is not hard, even in a short quiz. #}
+  {% set hardest = stats.questions|selectattr('id', 'in', stats.hardest)|rejectattr('correct_pct', 'equalto', 100)|sort(attribute='correct_pct') %}
+  {% if hardest %}
+  <section class="report-section" aria-labelledby="hardest-title">
+    <h2 id="hardest-title" class="section-title">{{ t('stats.hardest_heading') }}</h2>
+    <ol class="cat-list">
+      {% for q in hardest %}
+      <li class="cat-row">
+        <span class="cat-row__name">{{ q.text }}</span>
+        <span class="cat-row__pct">{{ t('report.correct_pct', pct=q.correct_pct) }}</span>
+        <span class="rq-bar" aria-hidden="true"><span class="rq-bar__fill" data-share="{{ '%.3f'|format(q.correct_pct / 100) }}"></span></span>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+  {% endif %}
+
+  <section class="report-section" aria-labelledby="questions-title">
+    <h2 id="questions-title" class="section-title">{{ t('report.questions_heading') }}</h2>
+    <ol class="rq-list">
+      {% for q in stats.questions %}
+      {% set poll = q.type == 'poll' %}
+      <li class="card rq">
+        <h3 class="rq__title">
+          <span class="rq__label"><span>{{ t('report.question_n', n=loop.index) }}</span>{% if poll %}{{ poll_tag() }}{% endif %}</span>
+          <span class="rq__text">{{ q.text }}</span>
+        </h3>
+        {% if q.answers %}
+        <ul class="rq__stats">
+          {% if q.correct_pct is not none %}<li>{{ icon('check') }}{{ t('report.correct_pct', pct=q.correct_pct) }}</li>{% endif %}
+          <li>{{ icon('users') }}{{ t(('stats.votes_' if poll else 'stats.answers_') ~ ('one' if q.answers == 1 else 'other'), count='{:,}'.format(q.answers)) }}</li>
+          {% if q.avg_ms is not none %}<li>{{ icon('clock') }}{{ t('report.avg_time', seconds='%.1f'|format(q.avg_ms / 1000)) }}</li>{% endif %}
+        </ul>
+        {% if poll and q.votes and q.votes|sum %}
+        {{ result_options({'type': 'poll', 'options': q.options, 'counts': q.votes, 'answered': q.votes|sum}) }}
+        {% elif poll %}
+        <p class="muted">{{ t('stats.options_changed') }}</p>
+        {% endif %}
+        {% else %}
+        <p class="muted">{{ t('stats.no_votes' if poll else 'stats.no_answers') }}</p>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+  {% else %}
+  <section class="card empty-state" aria-labelledby="empty-title">
+    {{ shape_row('shape-row--wave') }}
+    <h2 id="empty-title" class="empty-state__title">{{ t('stats.empty_heading') }}</h2>
+    <p class="empty-state__text">{{ t('stats.empty_text') }}</p>
+    <form class="empty-state__actions" action="/quizzes/{{ quiz.id }}/host" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn--primary btn--xl" type="submit">{{ icon('play') }}<span>{{ t('editor.host') }}</span></button>
+    </form>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}
+{% block scripts %}
+<script type="module" src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

@@ -403,8 +403,8 @@ def test_to_game_dict_has_demo_quiz_shape(flask_app, client):
     assert set(game) == set(DEMO_QUIZ)
     for q, demo_q in zip(game["questions"], DEMO_QUIZ["questions"], strict=False):
         # Saved quizzes also carry the question's row id, for game history (section 9).
-        assert set(q) == set(demo_q) | {"id"}
-        same = {k: v for k, v in q.items() if k != "id"}
+        assert set(q) == set(demo_q) | {"id", "type"}
+        same = {k: v for k, v in q.items() if k not in ("id", "type")}
         assert {k: type(v) for k, v in same.items()} == {k: type(v) for k, v in demo_q.items()}
     assert game == {
         "title": "Space Trivia",

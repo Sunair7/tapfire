@@ -52,6 +52,7 @@
           <button class="btn btn--primary" type="submit" aria-label="{{ t('dash.host_label', title=quiz.title) }}">{{ icon('play') }}<span>{{ t('dash.host') }}</span></button>
         </form>
         <a class="btn btn--secondary" href="/quizzes/{{ quiz.id }}/edit" aria-label="{{ t('dash.edit_label', title=quiz.title) }}">{{ icon('pencil') }}<span>{{ t('dash.edit') }}</span></a>
+        {% if played %}<a class="btn btn--secondary" href="/quizzes/{{ quiz.id }}/stats" aria-label="{{ t('dash.stats_label', title=quiz.title) }}">{{ icon('chart') }}<span>{{ t('dash.stats') }}</span></a>{% endif %}
         <form class="quiz-card__delete" action="/quizzes/{{ quiz.id }}/delete" method="post" data-confirm="delete-dialog" data-confirm-title="{{ t('dash.delete_title', title=quiz.title) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="btn btn--ghost btn--danger-text" type="submit" aria-label="{{ t('dash.delete_label', title=quiz.title) }}">{{ icon('trash') }}<span>{{ t('dash.delete') }}</span></button>

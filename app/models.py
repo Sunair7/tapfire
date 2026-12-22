@@ -10,7 +10,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from . import db, login_manager
 from .services.progression import BADGES
 
-QUESTION_FIELDS = ("text", "options", "correct", "time_limit", "points")
+QUESTION_FIELDS = ("type", "text", "options", "correct", "time_limit", "points")
 
 
 def utcnow():
@@ -125,6 +125,7 @@ class Quiz(db.Model):
         by_id = {q.id: q for q in self.questions}
         questions = []
         for position, data in enumerate(clean["questions"]):
+            data = {"type": "mc", **data}  # a missing type means mc
             question = by_id.get(data["id"]) or Question()
             question.position = position
             for f in QUESTION_FIELDS:
@@ -148,7 +149,7 @@ class Question(db.Model):
     type = db.Column(db.String(10), nullable=False, default="mc")
     text = db.Column(db.String(200), nullable=False)
     options = db.Column(db.JSON, nullable=False)
-    correct = db.Column(db.JSON)
+    correct = db.Column(db.JSON(none_as_null=True))  # null for a poll
     time_limit = db.Column(db.Integer, nullable=False)
     points = db.Column(db.Integer, nullable=False)
     image_url = db.Column(db.String(500))
@@ -224,6 +225,8 @@ class Participant(db.Model):
     rank = db.Column(db.Integer, nullable=False)
     correct_count = db.Column(db.Integer, nullable=False)
     first_question = db.Column(db.Integer, nullable=False)
+    # Quiz questions (not polls) from first_question to the last played: divides accuracy.
+    answerable = db.Column(db.Integer, nullable=False, server_default="0")
     xp_earned = db.Column(db.Integer, nullable=False, default=0)
     # sha256 hex of an anonymous player's rejoin token, until they claim the XP (section 10).
     claim_hash = db.Column(db.String(64), index=True)

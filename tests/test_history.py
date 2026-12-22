@@ -216,7 +216,10 @@ def test_report_numbers(flask_app, host_id):
             "has_account": False,
         },
     ]
-    base = [{"index": i, **{k: v for k, v in question(i).items() if k != "id"}} for i in range(4)]
+    base = [
+        {"index": i, "type": "mc", **{k: v for k, v in question(i).items() if k != "id"}}
+        for i in range(4)
+    ]
     assert report["questions"] == [
         {**base[0], "played": True, "counts": [1, 1], "no_answer": 0, "answered": 2,
          "correct_pct": 50, "avg_ms": 1250},
@@ -258,8 +261,8 @@ def test_report_of_a_game_with_nobody_left(flask_app, host_id):
         0,
     )
     assert first["correct_pct"] is None and first["avg_ms"] is None
-    assert second == {"index": 1, **{k: v for k, v in question(1).items() if k != "id"},
-                      "played": False}  # fmt: skip
+    unplayed = {k: v for k, v in question(1).items() if k != "id"}
+    assert second == {"index": 1, "type": "mc", **unplayed, "played": False}
     assert report["hardest"] is None
 
 

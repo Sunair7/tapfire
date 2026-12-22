@@ -60,7 +60,7 @@ def test_seed_runs_twice_without_duplicates(tmp_path):
 
     seed()
     first = counts(path)
-    assert first["users"] == 9 and first["quizzes"] == 4 and first["game_sessions"] == 10
+    assert first["users"] == 9 and first["quizzes"] == 5 and first["game_sessions"] == 10
     assert first["user_badges"] > 0
 
     out = seed()

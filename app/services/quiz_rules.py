@@ -26,6 +26,7 @@ CATEGORIES = [
 ]
 TIME_LIMITS = [5, 10, 15, 20, 30, 45, 60, 90, 120]
 POINTS = [500, 1000, 2000]
+QUESTION_TYPES = ("mc", "poll")  # one right answer, or no right answer
 LIMITS = {
     "title": [3, 80],
     "description": [0, 300],
@@ -107,6 +108,11 @@ def validate_quiz(data, existing_ids=()):
             else:
                 seen_ids.add(qid)
 
+        qtype = q.get("type", "mc")
+        if qtype not in QUESTION_TYPES:
+            err(f"{path}.type", "type_invalid")
+        poll = qtype == "poll"
+
         qtext = text(f"{path}.text", q.get("text"), "question", "question_length")
         options = q.get("options")
         clean_options = []
@@ -124,21 +130,24 @@ def validate_quiz(data, existing_ids=()):
                 seen.add(option.casefold())
             clean_options.append(option)
 
-        correct = q.get("correct")
-        if not isinstance(correct, list):
+        correct, points = q.get("correct"), q.get("points")
+        if poll:
+            correct, points = None, 0  # whatever was sent is ignored
+        elif not isinstance(correct, list):
             err(f"{path}.correct", "invalid")
         elif len(correct) != 1 or not _is_int(correct[0]) or not 0 <= correct[0] < len(options):
             err(f"{path}.correct", "correct_invalid")
 
-        time_limit, points = q.get("time_limit"), q.get("points")
+        time_limit = q.get("time_limit")
         if not _is_int(time_limit) or time_limit not in TIME_LIMITS:
             err(f"{path}.time_limit", "time_limit_invalid")
-        if not _is_int(points) or points not in POINTS:
+        if not poll and (not _is_int(points) or points not in POINTS):
             err(f"{path}.points", "points_invalid")
 
         clean["questions"].append(
             {
                 "id": qid,
+                "type": qtype,
                 "text": qtext,
                 "options": clean_options,
                 "correct": correct,

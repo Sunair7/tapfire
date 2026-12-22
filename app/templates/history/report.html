@@ -1,9 +1,10 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, result_options with context %}
+{% from "_macros.html" import icon, poll_tag, result_options with context %}
 {% block title %}{{ t('report.page_title', title=game.title) }}{% endblock %}
 {% block body_class %}page-report{% endblock %}
 {% block content %}
 {% set s = report.summary %}
+{% set poll_only = report.questions|rejectattr('played', 'sameas', false)|map(attribute='type')|unique|list == ['poll'] %}
 {% if game.started_at and game.ended_at %}
   {% set secs = (game.ended_at - game.started_at).total_seconds()|int %}
   {% set mins = (secs + 30) // 60 %}
@@ -45,14 +46,18 @@
     <h2 id="summary-title" class="sr-only">{{ t('report.summary_heading') }}</h2>
     <dl class="stat-tiles">
       <div class="stat-tile"><dt class="stat-tile__label">{{ t('report.stat_players') }}</dt><dd class="stat-tile__value">{{ '{:,}'.format(s.players) }}</dd></div>
-      <div class="stat-tile"><dt class="stat-tile__label">{{ t('report.stat_avg_score') }}</dt><dd class="stat-tile__value">{{ '{:,}'.format(s.avg_score) if s.avg_score is not none else t('report.none') }}</dd></div>
+      <div class="stat-tile"><dt class="stat-tile__label">{{ t('report.stat_avg_score') }}</dt><dd class="stat-tile__value">{{ '{:,}'.format(s.avg_score) if s.avg_score is not none and not poll_only else t('report.none') }}</dd></div>
       <div class="stat-tile"><dt class="stat-tile__label">{{ t('report.stat_accuracy') }}</dt><dd class="stat-tile__value">{{ t('report.percent', n=s.accuracy) if s.accuracy is not none else t('report.none') }}</dd></div>
     </dl>
   </section>
 
   <section class="report-section" aria-labelledby="standings-title">
-    <h2 id="standings-title" class="section-title">{{ t('report.standings_heading') }}</h2>
-    {% if report.standings %}
+    <h2 id="standings-title" class="section-title">{{ t('report.voters_heading' if poll_only else 'report.standings_heading') }}</h2>
+    {% if report.standings and poll_only %}
+    <ul class="chips">
+      {% for p in report.standings %}<li class="tag tag--sm">{{ p.nickname }}</li>{% endfor %}
+    </ul>
+    {% elif report.standings %}
     {# Scrolls sideways on narrow phones; focusable so keyboards can scroll it too. #}
     <div class="table-wrap" role="region" aria-labelledby="standings-title" tabindex="0">
       <table class="data-table">
@@ -99,7 +104,7 @@
       <li class="rq is-unplayed">
         <details>
           <summary class="rq__summary">
-            <span class="rq__label"><span>{{ t('report.question_n', n=q.index + 1) }}</span><span class="tag tag--sm">{{ t('report.not_played') }}</span></span>
+            <span class="rq__label"><span>{{ t('report.question_n', n=q.index + 1) }}</span>{% if q.type == 'poll' %}{{ poll_tag() }}{% endif %}<span class="tag tag--sm">{{ t('report.not_played') }}</span></span>
             <span class="rq__summary-text">{{ q.text }}</span>
           </summary>
           {{ result_options(q, played=false) }}
@@ -111,12 +116,13 @@
         <h3 class="rq__title">
           <span class="rq__label">
             <span>{{ t('report.question_n', n=q.index + 1) }}</span>
+            {%- if q.type == 'poll' %}{{ poll_tag() }}{% endif %}
             {%- if hard %}<span class="hard-tag">{{ icon('flag') }}<span>{{ t('report.hardest') }}</span></span>{% endif %}
           </span>
           <span class="rq__text">{{ q.text }}</span>
         </h3>
         <ul class="rq__stats">
-          <li>{{ icon('check') }}{{ t('report.correct_pct', pct=q.correct_pct) if q.correct_pct is not none else t('report.none') }}</li>
+          {% if q.type != 'poll' %}<li>{{ icon('check') }}{{ t('report.correct_pct', pct=q.correct_pct) if q.correct_pct is not none else t('report.none') }}</li>{% endif %}
           <li>{{ icon('clock') }}{{ t('report.avg_time', seconds='%.1f'|format(q.avg_ms / 1000)) if q.avg_ms is not none else t('report.no_answers') }}</li>
           <li>{{ icon('x') }}{{ t('report.no_answer', count=q.no_answer) }}</li>
         </ul>

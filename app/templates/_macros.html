@@ -120,7 +120,12 @@
 {%- endif %}
 {%- endmacro %}
 
+{% macro poll_tag() -%}
+<span class="tag tag--sm tag--poll">{{ t('poll.tag') }}</span>
+{%- endmacro %}
+
 {# Saved game in a list (history page, dashboard "Recent games"). The title link covers the row.
+   A game nobody scored in (a poll) has no winner.
    relative: "2 days ago" instead of the full date. #}
 {% macro game_row(game, relative=false) -%}
 {%- set winner = game.winners[0] if game.winners else none %}
@@ -136,11 +141,11 @@
     </p>
   </div>
   <p class="game-row__winner">
-    {%- if winner %}
+    {%- if winner and winner.score %}
     {{ icon('crown') }}<span class="sr-only">{{ t('history.winner_label') }}</span>
     <span class="game-row__name">{{ winner.nickname }}</span>
     <span class="game-row__score">{{ t('history.points', score='{:,}'.format(winner.score)) }}</span>
-    {%- else %}
+    {%- elif not winner %}
     <span class="game-row__score">{{ t('history.no_players') }}</span>
     {%- endif %}
   </p>
@@ -148,11 +153,12 @@
 {%- endmacro %}
 
 {# Answer options of a report question: shape, text, correct mark and, if played, the share bar.
-   Shares are of the players who could answer (answered + no answer), like correct_pct. #}
+   Shares are of the players who could answer (answered + no answer), like correct_pct.
+   A poll has no correct mark, and its shares are of the votes cast, like on the big screen. #}
 {% macro result_options(q, played=true) -%}
-{%- set eligible = q.answered + q.no_answer if played else 0 %}
+{%- set total = (q.answered if q.type == 'poll' else q.answered + q.no_answer) if played else 0 %}
 <ul class="rq-opts">
-  {%- for opt in q.options %}{% set i = loop.index0 %}{% set right = i in q.correct %}
+  {%- for opt in q.options %}{% set i = loop.index0 %}{% set right = i in (q.correct or []) %}
   <li class="rq-opt ans-{{ i }}{{ ' is-correct' if right }}">
     <span class="shape-tile rq-opt__shape">{{ shape(i) }}</span>
     <span class="rq-opt__text">{{ opt }}</span>
@@ -161,8 +167,8 @@
     {%- endif %}
     {%- if played %}{% set n = q.counts[i] %}
     <span class="rq-opt__stats">
-      <span class="rq-bar" aria-hidden="true"><span class="rq-bar__fill" data-share="{{ '%.3f'|format(n / eligible if eligible else 0) }}"></span></span>
-      <span class="rq-opt__count">{{ t('report.option_votes', count=n, pct=(n * 100 / eligible + 0.5)|int if eligible else 0) }}</span>
+      <span class="rq-bar" aria-hidden="true"><span class="rq-bar__fill" data-share="{{ '%.3f'|format(n / total if total else 0) }}"></span></span>
+      <span class="rq-opt__count">{{ t('report.option_votes', count=n, pct=(n * 100 / total + 0.5)|int if total else 0) }}</span>
     </span>
     {%- endif %}
   </li>

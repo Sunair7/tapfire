@@ -13,6 +13,7 @@ import app.models  # noqa: F401  (registers the tables on db.metadata)
 from app import db
 
 MIGRATIONS = str(Path(__file__).resolve().parents[1] / "migrations")
+GAME_HISTORY = "dafebd30b94a"  # the revision before progression
 
 
 @pytest.fixture
@@ -88,7 +89,7 @@ def test_upgrade_creates_the_game_history_tables(migrated_app):
     }  # fmt: skip
     assert {c["name"] for c in insp.get_columns("participants")} == {
         "id", "session_id", "user_id", "nickname", "score", "rank", "correct_count",
-        "first_question", "xp_earned", "joined_at", "claim_hash",
+        "first_question", "answerable", "xp_earned", "joined_at", "claim_hash",
     }  # fmt: skip
     assert {c["name"] for c in insp.get_columns("answers")} == {
         "id", "participant_id", "question_index", "question_id", "choice", "correct",
@@ -118,7 +119,7 @@ def test_upgrade_creates_the_game_history_tables(migrated_app):
 
 
 def test_downgrade_drops_progression_then_game_history(migrated_app):
-    flask_migrate.downgrade(directory=MIGRATIONS, revision="-1")
+    flask_migrate.downgrade(directory=MIGRATIONS, revision=GAME_HISTORY)
     insp = inspect(db.engine)
     assert set(insp.get_table_names()) == {
         "alembic_version", "users", "quizzes", "questions",
@@ -148,7 +149,7 @@ def test_user_badges_are_unique_per_user(migrated_app):
 
 
 def test_upgrade_fills_old_games_category_from_their_quiz(migrated_app):
-    flask_migrate.downgrade(directory=MIGRATIONS, revision="-1")
+    flask_migrate.downgrade(directory=MIGRATIONS, revision=GAME_HISTORY)
     db.session.execute(
         text(
             "INSERT INTO users (id, username, email, password_hash, xp, level, daily_streak,"
@@ -172,3 +173,22 @@ def test_upgrade_fills_old_games_category_from_their_quiz(migrated_app):
     flask_migrate.upgrade(directory=MIGRATIONS)
     rows = db.session.execute(text("SELECT category FROM game_sessions ORDER BY id")).all()
     assert [r[0] for r in rows] == ["math", None]
+
+
+def test_upgrade_counts_every_question_of_old_games_as_answerable(migrated_app):
+    flask_migrate.downgrade(directory=MIGRATIONS, revision="639b120a3413")
+    for sql in (
+        "INSERT INTO users (id, username, email, password_hash, xp, level, daily_streak,"
+        " created_at) VALUES (1, 'ana', 'ana@example.com', 'x', 0, 1, 0, '2026-01-01')",
+        "INSERT INTO game_sessions (id, host_id, join_code, status, title, quiz_snapshot,"
+        " question_count, questions_played, player_count, started_at, ended_at)"
+        " VALUES (1, 1, '123456', 'ended', 'T', '[]', 6, 5, 2, '2026-01-01', '2026-01-01')",
+        "INSERT INTO participants (session_id, nickname, score, rank, correct_count,"
+        " first_question, xp_earned, joined_at) VALUES (1, 'Ana', 0, 1, 0, 0, 0, '2026-01-01'),"
+        " (1, 'Bob', 0, 1, 0, 3, 0, '2026-01-01')",
+    ):
+        db.session.execute(text(sql))
+    db.session.commit()
+    flask_migrate.upgrade(directory=MIGRATIONS)
+    rows = db.session.execute(text("SELECT answerable FROM participants ORDER BY id")).all()
+    assert [r[0] for r in rows] == [5, 2]

@@ -101,6 +101,7 @@ def test_valid_quiz_returns_clean_data():
         "questions": [
             {
                 "id": None,
+                "type": "mc",
                 "text": "Closest star?",
                 "options": ["Sun", "Sirius"],
                 "correct": [1],
@@ -109,6 +110,7 @@ def test_valid_quiz_returns_clean_data():
             },
             {
                 "id": 7,
+                "type": "mc",
                 "text": "Closest star?",
                 "options": ["Sun", "Sirius"],
                 "correct": [0],

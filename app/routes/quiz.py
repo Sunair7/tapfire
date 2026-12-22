@@ -8,7 +8,7 @@ from sqlalchemy.orm import selectinload
 from .. import db, limiter, login_manager
 from ..i18n import t
 from ..models import GameSession, Quiz
-from ..services.history import host_stats, play_counts
+from ..services.history import host_stats, play_counts, quiz_stats
 from ..services.quiz_rules import editor_config, validate_quiz
 
 bp = Blueprint("quiz", __name__)
@@ -75,6 +75,12 @@ def edit(id):
     return render_template(
         "quiz/edit.html", quiz=quiz, quiz_data=quiz.to_data(), editor_config=editor_config()
     )
+
+
+@bp.get("/quizzes/<int:id>/stats")
+def stats(id):
+    quiz = own_quiz(id)
+    return render_template("quiz/stats.html", quiz=quiz, stats=quiz_stats(quiz))
 
 
 @bp.post("/quizzes")
