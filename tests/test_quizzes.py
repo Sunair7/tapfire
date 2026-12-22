@@ -2,6 +2,7 @@
 
 import json
 import re
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from conftest import flashes, log_in
@@ -10,7 +11,8 @@ from sqlalchemy import func, select
 from app import db
 from app.data.demo_quiz import DEMO_QUIZ
 from app.i18n import t
-from app.models import Question, Quiz
+from app.models import Question, Quiz, UTCDateTime, utcnow
+from app.routes import quiz as quiz_routes
 from app.services import game_state as gs
 from app.services.quiz_rules import editor_config
 
@@ -491,3 +493,24 @@ def test_a_stale_tab_cannot_overwrite_a_newer_save(flask_app, client):
     assert resp.get_json() == {"ok": False, "errors": [{"path": "", "code": "conflict"}]}
     assert db_quiz(flask_app, first["id"])[0] == newer
     assert client.post(url, json={**newer, "title": "Tab one again"}).status_code == 200
+
+
+def test_of_two_saves_at_the_same_moment_only_one_wins(flask_app, client, monkeypatch):
+    quiz = create(client, quiz_body())["quiz"]
+    real = quiz_routes.validate_quiz
+
+    def other_tab_saves_first(*args, **kwargs):
+        sql = db.update(Quiz).values(updated_at=utcnow())
+        db.session.execute(sql, execution_options={"synchronize_session": False})
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(quiz_routes, "validate_quiz", other_tab_saves_first)
+    resp = client.post(f"/quizzes/{quiz['id']}", json={**quiz, "title": "Too late"})
+    assert (resp.status_code, resp.get_json()["errors"][0]["code"]) == (409, "conflict")
+    assert db_quiz(flask_app, quiz["id"])[0]["title"] == quiz["title"]
+
+
+def test_times_from_a_database_in_another_zone_read_back_as_utc():
+    local = datetime(2026, 12, 22, 17, 0, tzinfo=timezone(timedelta(hours=5)))
+    value = UTCDateTime().process_result_value(local, None)
+    assert value.isoformat() == "2026-12-22T12:00:00+00:00"

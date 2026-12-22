@@ -7,7 +7,7 @@ from sqlalchemy.orm import selectinload
 
 from .. import db, limiter, login_manager
 from ..i18n import t
-from ..models import GameSession, Quiz
+from ..models import GameSession, Quiz, utcnow
 from ..services.history import host_stats, play_counts, quiz_stats
 from ..services.quiz_rules import editor_config, validate_quiz
 
@@ -24,16 +24,31 @@ def own_quiz(id):
     return db.first_or_404(select(Quiz).filter_by(id=id, owner_id=current_user.id))
 
 
+def conflict():
+    """Saved in another tab since this page loaded it: refuse, so neither edit is lost."""
+    return jsonify(ok=False, errors=[{"path": "", "code": "conflict"}]), 409
+
+
 def save(quiz, status):
     data = request.get_json(silent=True)
     if quiz.id and isinstance(data, dict):
-        # Saved in another tab since this page loaded it: refuse, so neither edit is lost.
         current = quiz.updated_at.isoformat()
         if data.get("updated_at", current) != current:
-            return jsonify(ok=False, errors=[{"path": "", "code": "conflict"}]), 409
+            return conflict()
     clean, errors = validate_quiz(data, existing_ids={q.id for q in quiz.questions})
     if errors:
         return jsonify(ok=False, errors=errors), 400
+    if quiz.id:
+        # Two saves at the same moment both pass the check above; only one matches this row.
+        claimed = db.session.execute(
+            db.update(Quiz)
+            .where(Quiz.id == quiz.id, Quiz.updated_at == quiz.updated_at)
+            .values(updated_at=utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        if not claimed.rowcount:
+            db.session.rollback()
+            return conflict()
     quiz.apply(clean)
     db.session.add(quiz)
     db.session.commit()
