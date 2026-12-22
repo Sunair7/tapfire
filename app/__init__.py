@@ -14,6 +14,7 @@ from flask_sqlalchemy import SQLAlchemy
 from flask_talisman import Talisman
 from flask_wtf.csrf import CSRFError, CSRFProtect, generate_csrf
 from sqlalchemy import MetaData
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.routing import IntegerConverter
 
 from config import CONFIGS
@@ -81,9 +82,13 @@ def create_app(env=None):
     env = env or os.environ.get("APP_ENV", "development")
     app = Flask(__name__)
     app.config.from_object(CONFIGS[env])
-    if env == "production" and len(app.config["SECRET_KEY"]) < 32:
-        # Also refuses the placeholders in config.py and .env.example.
-        raise RuntimeError("Set SECRET_KEY to 32 or more random characters in production.")
+    if env == "production":
+        if len(app.config["SECRET_KEY"]) < 32:
+            # Also refuses the placeholders in config.py and .env.example.
+            raise RuntimeError("Set SECRET_KEY to 32 or more random characters in production.")
+        if app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite"):
+            # Most hosts wipe local files on every restart, and every account with them.
+            raise RuntimeError("Set DATABASE_URL to a PostgreSQL database in production.")
     app.url_map.converters["int"] = IdConverter
 
     secure = app.config["SESSION_COOKIE_SECURE"]  # production: HTTPS only
@@ -106,6 +111,9 @@ def create_app(env=None):
         socketio.server.eio._async["websocket"] = partial(
             SimpleWebSocketWSGI, max_message_size=MAX_SOCKET_MESSAGE
         )
+    if app.config["PROXY_COUNT"]:
+        # Outermost, around Socket.IO too, so its events also see the visitor's real address.
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=app.config["PROXY_COUNT"], x_proto=1)
 
     from . import models  # noqa: F401  (registers the tables and the user_loader)
 
@@ -135,6 +143,7 @@ def create_app(env=None):
 
     if app.testing:
         with app.app_context():
+            db.drop_all()  # TEST_DATABASE_URL may still hold rows from the last run
             db.create_all()
 
     _register_error_pages(app)

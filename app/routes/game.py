@@ -51,6 +51,13 @@ def base_url():
     return request.host_url.rstrip("/")
 
 
+@bp.get("/healthz")
+def healthz():
+    """Health check for the host. Shows callers their own address, to verify PROXY_COUNT.
+    No database query: it would keep a serverless database awake all day."""
+    return {"ok": True, "ip": request.remote_addr}
+
+
 @bp.get("/")
 def home():
     return render_template("home.html")

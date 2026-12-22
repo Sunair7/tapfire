@@ -9,6 +9,7 @@ from conftest import log_in
 import config
 from app import create_app, socketio
 
+POSTGRES = "postgresql+psycopg://nobody@localhost/never_opened"
 TEMPLATES = Path(__file__).resolve().parents[1] / "app" / "templates"
 
 
@@ -24,7 +25,7 @@ def test_every_page_sends_the_security_headers(http):
 
 def test_production_forces_https_and_secure_cookies(monkeypatch):
     monkeypatch.setattr(config.ProductionConfig, "SECRET_KEY", "a-real-secret" * 3)
-    monkeypatch.setattr(config.ProductionConfig, "SQLALCHEMY_DATABASE_URI", "sqlite://")
+    monkeypatch.setattr(config.ProductionConfig, "SQLALCHEMY_DATABASE_URI", POSTGRES)
     monkeypatch.setattr(config.ProductionConfig, "RATELIMIT_ENABLED", False)  # a shared global
     monkeypatch.setattr(socketio, "init_app", lambda *a, **k: None)
     client = create_app("production").test_client()
@@ -83,3 +84,27 @@ def test_nul_characters_never_reach_the_database(http, make_user):
     make_user("ana")
     assert http.get("/u/ana%00").status_code == 404
     assert http.post("/login", data={"login": "\0ana", "password": "x\0"}).status_code == 200
+
+
+def test_production_refuses_sqlite(monkeypatch):
+    monkeypatch.setattr(config.ProductionConfig, "SECRET_KEY", "a-real-secret" * 3)
+    monkeypatch.setattr(config.ProductionConfig, "SQLALCHEMY_DATABASE_URI", "sqlite:///x.db")
+    with pytest.raises(RuntimeError, match="DATABASE_URL"):
+        create_app("production")
+
+
+@pytest.mark.parametrize(
+    ("hops", "forwarded", "seen"),
+    [
+        (0, "9.9.9.9", "127.0.0.1"),  # no proxy set: the header is a visitor's own claim
+        (1, "9.9.9.9, 1.1.1.1", "1.1.1.1"),
+        (2, "9.9.9.9, 1.1.1.1, 10.0.0.1", "1.1.1.1"),
+        (2, "", "127.0.0.1"),
+    ],
+)
+def test_the_visitors_address_comes_from_our_proxies_only(monkeypatch, hops, forwarded, seen):
+    monkeypatch.setattr(config.TestingConfig, "PROXY_COUNT", hops)
+    monkeypatch.setattr(socketio, "init_app", lambda *a, **k: None)
+    client = create_app("testing").test_client()
+    resp = client.get("/healthz", headers={"X-Forwarded-For": forwarded} if forwarded else {})
+    assert resp.get_json() == {"ok": True, "ip": seen}
