@@ -29,12 +29,18 @@ SPEED_DEMON_MS = 2000
 DAY = timedelta(days=1)
 
 
-def _runs(player, questions_played):
-    """(answer or None, correct answers in a row ending here) for each question the
-    player could answer. A wrong or missing answer resets the row to 0."""
+def is_poll(question):
+    return question.get("type") == "poll"
+
+
+def _runs(player, questions, questions_played):
+    """(answer or None, correct answers in a row ending here) for each quiz question the
+    player could answer. A wrong or missing answer resets the row to 0; polls are skipped."""
     by_q = {a["q"]: a for a in player["answers"]}
     run = 0
     for q in range(player["first_q"], questions_played):
+        if is_poll(questions[q]):
+            continue
         a = by_q.get(q)
         run = run + 1 if a and a["correct"] else 0
         yield a, run
@@ -43,14 +49,16 @@ def _runs(player, questions_played):
 def xp_for(player, questions, questions_played, player_count):
     """XP one GameRecord player earns. Independent of the points a host sets."""
     xp = 0
-    for a, run in _runs(player, questions_played):
+    answered = False
+    for a, run in _runs(player, questions, questions_played):
+        answered = answered or a is not None
         if run:
             points = questions[a["q"]]["points"]
             speed = SPEED_XP * (2 * a["points"] - points) // points
             xp += CORRECT_XP + min(max(speed, 0), SPEED_XP)
             if run >= STREAK_FROM:
                 xp += STREAK_XP
-    if player["answers"]:
+    if answered:  # a poll vote alone is not taking part
         xp += TAKING_PART_XP
     if player_count >= PLACEMENT_MIN_PLAYERS and player["score"] > 0:
         xp += PLACEMENT_XP.get(player["rank"], 0)
@@ -85,9 +93,9 @@ def level_info(xp):
     }
 
 
-def game_badges(player, questions_played, player_count):
-    """Badge codes one game earns on its own, in BADGES order."""
-    runs = list(_runs(player, questions_played))
+def game_badges(player, questions, questions_played, player_count):
+    """Badge codes one game earns on its own, in BADGES order. Quiz questions only."""
+    runs = list(_runs(player, questions, questions_played))
     best_run = max((run for _, run in runs), default=0)
     fast = sum(1 for a, run in runs if run and a["time_ms"] < SPEED_DEMON_MS)
     earned = set()
@@ -97,7 +105,7 @@ def game_badges(player, questions_played, player_count):
         earned.add("streak_5")
     if fast >= 3:
         earned.add("speed_demon")
-    if questions_played >= 5 and player["first_q"] == 0 and best_run == questions_played:
+    if len(runs) >= 5 and player["first_q"] == 0 and best_run == len(runs):
         earned.add("perfect_game")
     return [code for code in BADGES if code in earned]
 

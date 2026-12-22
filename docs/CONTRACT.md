@@ -560,7 +560,7 @@ Decided by the lead while the user was away (2026-12-17); the user reviews them 
 2. A poll vote earns 0 points and is neither right nor wrong. Polls give no XP, never break or extend an answer streak, and are left out of every accuracy figure, the hardest question, and badges.
 3. While a poll is open, the host screen shows live bars (`poll_votes`). Players see the bars when the poll closes. Quiz questions keep their counts hidden until results, as before.
 4. After a poll's results, Next goes straight to the next question (no leaderboard). A poll-only game ends on a thank-you screen instead of the podium.
-5. Hosts get a per-quiz analytics page across every saved game of that quiz: plays, players, accuracy, and per-question results (hardest questions first in importance, poll votes as bars). Deleted reports are left out.
+5. Hosts get a per-quiz analytics page across every saved game of that quiz: plays, players, accuracy, and per-question results (the hardest questions, and poll votes as bars). Deleted reports are left out.
 6. Reconnection was built in Phase 1 (rejoin token, `host_join`, the reconnecting banner). Phase 5 only makes a reconnecting host get the live poll bars back (`HostState.votes`).
 
 ### Questions (editor QuizData, `Quiz.to_game_dict()`, GameRecord snapshot)

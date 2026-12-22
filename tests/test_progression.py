@@ -6,7 +6,7 @@ import pytest
 
 from app.services import progression as pg
 
-Q = [{"points": 1000}, {"points": 2000}, {"points": 1000}, {"points": 1000}, {"points": 1000}]
+Q = [{"points": 1000}, {"points": 2000}] + [{"points": 1000}] * 4
 
 
 def ans(q, correct=True, points=None, time_ms=3000):
@@ -86,27 +86,27 @@ def test_titles_hold_until_the_next():
 def test_game_badges():
     five_fast = player(*[ans(q, time_ms=1500) for q in range(5)])
     solo = ["streak_5", "speed_demon", "perfect_game"]
-    assert pg.game_badges(five_fast, 5, 2) == ["first_win", *solo]
-    assert pg.game_badges(five_fast, 5, 1) == solo
+    assert pg.game_badges(five_fast, Q, 5, 2) == ["first_win", *solo]
+    assert pg.game_badges(five_fast, Q, 5, 1) == solo
 
 
 def test_perfect_game_needs_five_played_from_the_start():
     four = player(*[ans(q) for q in range(4)], rank=2)
-    assert "perfect_game" not in pg.game_badges(four, 4, 2)
+    assert "perfect_game" not in pg.game_badges(four, Q, 4, 2)
     late = player(*[ans(q) for q in range(1, 5)], first_q=1, rank=2)
-    assert "perfect_game" not in pg.game_badges(late, 5, 2)
+    assert "perfect_game" not in pg.game_badges(late, Q, 5, 2)
 
 
 def test_speed_demon_counts_only_correct_answers_under_two_seconds():
     p = player(ans(0, time_ms=1999), ans(1, time_ms=2000), ans(2, time_ms=500),
                ans(3, correct=False, time_ms=100), rank=2)  # fmt: skip
-    assert "speed_demon" not in pg.game_badges(p, 5, 3)
+    assert "speed_demon" not in pg.game_badges(p, Q, 5, 3)
     p["answers"].append(ans(4, time_ms=1000))
-    assert "speed_demon" in pg.game_badges(p, 5, 3)
+    assert "speed_demon" in pg.game_badges(p, Q, 5, 3)
 
 
 def test_no_first_win_for_a_zero_score():
-    assert pg.game_badges(player(rank=1), 3, 4) == []
+    assert pg.game_badges(player(rank=1), Q, 3, 4) == []
 
 
 def test_games_badges():
@@ -136,3 +136,32 @@ def test_current_streak_lapses_after_a_missed_day():
     assert pg.current_streak(3, date(2026, 12, 15), D) == 3
     assert pg.current_streak(3, date(2026, 12, 14), D) == 0
     assert pg.current_streak(0, None, D) == 0
+
+
+POLLS = [{"points": 1000}, {"type": "poll", "points": 0}, {"points": 1000},
+         {"points": 1000}, {"points": 1000}, {"points": 1000}]  # fmt: skip
+
+
+def vote(q, choice=1, time_ms=500):
+    return {"q": q, "choice": choice, "correct": False, "time_ms": time_ms, "points": 0}
+
+
+def test_polls_give_no_xp_and_do_not_break_a_streak():
+    # q0 right, q1 poll, q2..q4 right: four quiz answers in a row, two of them past the 2nd.
+    p = player(ans(0), vote(1), *[ans(q) for q in (2, 3, 4)])
+    assert pg.xp_for(p, POLLS, 5, 1) == 4 * 20 + 2 * 5 + 10
+
+
+def test_a_poll_vote_alone_is_not_taking_part():
+    assert pg.xp_for(player(vote(1), rank=1, score=0), POLLS, 2, 1) == 0
+
+
+def test_badges_count_quiz_questions_only():
+    six = player(ans(0), vote(1), *[ans(q, time_ms=1000) for q in (2, 3, 4, 5)])
+    assert pg.game_badges(six, POLLS, 6, 1) == ["streak_5", "speed_demon", "perfect_game"]
+    # Five played questions but only four quiz questions: no perfect game, no 5-streak.
+    five = player(ans(0), vote(1), *[ans(q) for q in (2, 3, 4)])
+    assert pg.game_badges(five, POLLS, 5, 1) == []
+    # Fast poll votes are not fast answers.
+    votes = player(vote(1, time_ms=100), ans(0, time_ms=1000), ans(2, time_ms=1000), rank=2)
+    assert "speed_demon" not in pg.game_badges(votes, POLLS, 3, 1)

@@ -113,7 +113,7 @@ def _apply_progress(game, linked):
             user.daily_streak, user.last_played_on = next_streak(
                 user.daily_streak, user.last_played_on, day
             )
-        earned = game_badges(player, game.questions_played, game.player_count)
+        earned = game_badges(player, game.quiz_snapshot, game.questions_played, game.player_count)
         earned += games_badges(games.get(user.id, 0))
         # `in badge_ids`: a code added to BADGES without its migration must not lose the game.
         new = [c for c in BADGES if c in earned and c in badge_ids and (user.id, c) not in owned]
