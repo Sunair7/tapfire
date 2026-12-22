@@ -9,6 +9,7 @@ from flask_login import LoginManager, current_user, login_url
 from flask_migrate import Migrate
 from flask_socketio import SocketIO
 from flask_sqlalchemy import SQLAlchemy
+from flask_talisman import Talisman
 from flask_wtf.csrf import CSRFError, CSRFProtect, generate_csrf
 from sqlalchemy import MetaData
 
@@ -35,10 +36,30 @@ login_manager = LoginManager()
 # Registered at import, before init_app, so every app created later gets the handlers.
 from . import sockets  # noqa: E402, F401
 
+# No inline scripts or styles anywhere. The CDN entries name one package each: allowing all of
+# jsDelivr would let an injected tag load any npm package.
+CSP = {
+    "default-src": "'self'",
+    "script-src": [
+        "'self'",
+        "https://cdn.jsdelivr.net/npm/socket.io-client@4.8.4/",
+        "https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/",
+    ],
+    "worker-src": "blob:",  # canvas-confetti draws in a worker it builds itself
+    "style-src": ["'self'", "https://fonts.googleapis.com"],
+    "font-src": "https://fonts.gstatic.com",
+    "img-src": ["'self'", "data:"],
+    "object-src": "'none'",
+    "base-uri": "'none'",
+    "form-action": "'self'",
+    "frame-ancestors": "'self'",
+}
+
 ERROR_KEYS = {
     400: "error.server_page",
     403: "error.forbidden_page",
     404: "error.not_found_page",
+    413: "error.server_page",
     429: "error.rate_limited_page",
     500: "error.server_page",
 }
@@ -51,6 +72,15 @@ def create_app(env=None):
     if env == "production" and app.config["SECRET_KEY"] == DEV_SECRET:
         raise RuntimeError("Set SECRET_KEY before running in production.")
 
+    secure = app.config["SESSION_COOKIE_SECURE"]  # production: HTTPS only
+    Talisman(
+        app,
+        force_https=secure,
+        session_cookie_secure=secure,
+        strict_transport_security=secure,
+        strict_transport_security_include_subdomains=False,  # not ours to decide
+        content_security_policy=CSP,
+    )
     csrf.init_app(app)
     limiter.init_app(app)
     # Threading mode: pure Python, no monkey-patching. One process only (see README).
@@ -63,11 +93,12 @@ def create_app(env=None):
     migrate.init_app(app, db, render_as_batch=True)
 
     from .i18n import STRINGS, t
+    from .services.progression import BADGES
 
     login_manager.init_app(app)
     login_manager.unauthorized_handler(_unauthorized)
 
-    app.jinja_env.globals.update(t=t, i18n_strings=STRINGS)
+    app.jinja_env.globals.update(t=t, i18n_strings=STRINGS, badge_codes=BADGES)
 
     from .auth import bp as auth_bp
     from .routes.game import bp as game_bp

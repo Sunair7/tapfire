@@ -243,8 +243,8 @@ Phase 2 creates only these three tables, through one Flask-Migrate migration.
 
 | Method and path | Template | Context | Notes |
 |---|---|---|---|
-| `GET/POST /signup` | `auth/signup.html` | `form` (fields `username`, `email`, `password`) | On success: logs in, flashes `flash.signed_up`, redirects to `/quizzes`. 10/min per IP on POST |
-| `GET/POST /login` | `auth/login.html` | `form` (fields `login`, `password`, `remember`) | `login` is a username or email. Wrong details → `auth.error.login_failed` as a form-level error (`form.form_errors`). 10/min per IP on POST |
+| `GET/POST /signup` | `auth/signup.html` | `form` (fields `username`, `email`, `password`) | On success: logs in, flashes `flash.signed_up`, redirects to `/quizzes`. 30/min per IP on POST (a classroom shares one IP) |
+| `GET/POST /login` | `auth/login.html` | `form` (fields `login`, `password`, `remember`) | `login` is a username or email. Wrong details → `auth.error.login_failed` as a form-level error (`form.form_errors`). On POST: 30/min per IP, and 10/min per IP for one login name |
 | `POST /logout` | none | none | CSRF form. Flashes `flash.logged_out`, redirects to `/` |
 | `GET /quizzes` | `quiz/list.html` | `quizzes` (current user's, newest `updated_at` first) | Login required |
 | `GET /quizzes/new` | `quiz/edit.html` | `quiz=None`, `quiz_data=None`, `editor_config` | Login required |
@@ -259,6 +259,7 @@ JSON requests send the CSRF token in the `X-CSRFToken` header. A JSON request fr
 ```jsonc
 // QuizData (editor <-> server). `quiz_data` in the template is this dict, with ids.
 {"id": 12, "title": "Space Trivia", "description": "", "category": "science",
+ "updated_at": "2026-12-22T09:00:00+00:00",  // sent back unchanged on save: a mismatch is a 409 conflict
  "questions": [{"id": 40, "text": "Closest star?", "options": ["Sun", "Sirius"],
                 "correct": [0], "time_limit": 20, "points": 1000}]}
 
@@ -280,6 +281,7 @@ JSON requests send the CSRF token in the `X-CSRFToken` header. A JSON request fr
 |---|---|
 | `login_required` | (401 only) the user is no longer logged in |
 | `csrf` | (400, from the CSRF check) stale token; the response carries `csrf_token` |
+| `conflict` | (409 only) the quiz was saved somewhere else since this page loaded it; nothing was changed |
 | `invalid` | Body or a field has the wrong type, or a question `id` is not one of this quiz's (`existing_ids`) |
 | `title_length` | `title` 3–80 chars |
 | `description_length` | `description` ≤300 |
@@ -622,3 +624,10 @@ My quizzes links each played quiz to its stats page.
 | Key | Text |
 |---|---|
 | `quiz.error.type_invalid` | Choose a quiz question or a poll. |
+
+## 12. Phase 6: hardening and polish (hosting comes last, on its own branch)
+
+- **Security headers** (Flask-Talisman, `app/__init__.py`) on every page, in every environment: a Content-Security-Policy, `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff` and `Referrer-Policy`. In production also an HTTPS redirect, HSTS and secure cookies.
+- **CSP consequences for templates and JS:** no inline `<script>`, no `<style>`, no `style="..."` and no `on...=` attributes. JSON data blocks (`type="application/json"`) and `element.style.setProperty()` are fine. A new CDN file needs its exact URL folder in `CSP`.
+- **Edit conflicts:** `QuizData.updated_at` guards a quiz open in two tabs (section 8, `conflict`). The editor keeps the unsaved edits on the page and explains what to do.
+- **Hosting branch:** ProxyFix, refusing SQLite in production, host files and the deploy guide.

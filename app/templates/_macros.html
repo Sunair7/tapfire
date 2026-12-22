@@ -61,7 +61,7 @@
 
 {# Cloned by the player page for new-badge popups and lists. #}
 {% macro badge_templates() -%}
-<template id="tpl-badges">{% for code in ['first_win', 'streak_5', 'speed_demon', 'perfect_game', 'games_10'] %}{{ medal(code) }}{% endfor %}</template>
+<template id="tpl-badges">{% for code in badge_codes %}{{ medal(code) }}{% endfor %}</template>
 {%- endmacro %}
 
 {# Cloned by JS: shapes for answers, icons for state badges. #}
