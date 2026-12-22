@@ -80,6 +80,7 @@ def create_app(env=None):
         strict_transport_security=secure,
         strict_transport_security_include_subdomains=False,  # not ours to decide
         content_security_policy=CSP,
+        permissions_policy=dict.fromkeys(("camera", "geolocation", "microphone"), "()"),
     )
     csrf.init_app(app)
     limiter.init_app(app)
