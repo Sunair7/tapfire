@@ -8,7 +8,7 @@ from flask import current_app
 from limits import parse, storage, strategies
 
 JOIN_PER_SOCKET = parse("5/minute")
-FAILED_CODE_PER_IP = parse("20/minute")
+FAILED_CODE_PER_IP = parse("60/minute")  # a full room shares one IP
 EVENT_PER_SOCKET = parse("5/second")
 
 _limiter = None
@@ -18,7 +18,8 @@ def _get():
     global _limiter
     if _limiter is None:
         uri = current_app.config["RATELIMIT_STORAGE_URI"]
-        _limiter = strategies.MovingWindowRateLimiter(storage.storage_from_string(uri))
+        # Fixed window: the memory storage never frees a moving window's keys (one per socket).
+        _limiter = strategies.FixedWindowRateLimiter(storage.storage_from_string(uri))
     return _limiter
 
 

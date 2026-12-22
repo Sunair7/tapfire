@@ -89,12 +89,12 @@ class Game:
         # Bumped on every open and close, so a timer from an earlier question does nothing.
         self.round = 0
         self.players: dict[str, Player] = {}
-        self.kicked_tokens: set[str] = set()
         self.last_results = None
         self.final = None
         self.ended_at = None
         self.touched = now
         self.lock = threading.RLock()
+        self.closed = threading.Event()  # set when the open question closes
         self._seq = 0
 
     # ---- players ----
@@ -108,12 +108,20 @@ class Game:
         with self.lock:
             if self.status == ENDED:
                 raise GameError("game_over")
+            gone = None
             if len(self.players) >= self.max_players:
-                raise GameError("game_full")
+                # A full lobby gives away the seat of someone who left, or one client could
+                # fill it and walk off. After the start a seat holds a score, so it stays.
+                if self.status == LOBBY:
+                    gone = next((p for p in self.players.values() if not p.connected), None)
+                if gone is None:
+                    raise GameError("game_full")
             if any(p.nickname.casefold() == name.casefold() for p in self.players.values()):
                 raise GameError("nickname_taken")
             if user_id is not None and any(p.user_id == user_id for p in self.players.values()):
                 raise GameError("already_joined")  # one account, one player: XP counts once
+            if gone:
+                del self.players[gone.pid]
             pid = secrets.token_hex(4)
             while pid in self.players:
                 pid = secrets.token_hex(4)
@@ -125,18 +133,21 @@ class Game:
             self.touched = now
             return player
 
-    def rejoin(self, token, sid, now):
-        """Attach a new socket to an existing player. Returns (player, previous sid)."""
-        if not isinstance(token, str) or not token or not token.isascii():
-            raise GameError("token_invalid")
+    def player_by_token(self, token):
+        """The player holding this secret token, or None (also for a kicked player)."""
+        if not isinstance(token, str) or not token.isascii():
+            return None
+        given = token.encode()
         with self.lock:
-            if token in self.kicked_tokens:
-                raise GameError("token_invalid")
-            given = token.encode()
-            player = next(
+            return next(
                 (p for p in self.players.values() if hmac.compare_digest(p.token.encode(), given)),
                 None,
             )
+
+    def rejoin(self, token, sid, now):
+        """Attach a new socket to an existing player. Returns (player, previous sid)."""
+        with self.lock:
+            player = self.player_by_token(token)
             if player is None:
                 raise GameError("token_invalid")
             old_sid, player.sid = player.sid, sid
@@ -158,7 +169,6 @@ class Game:
             player = self.players.pop(pid, None) if isinstance(pid, str) else None
             if player is None:
                 raise GameError("player_not_found")
-            self.kicked_tokens.add(player.token)
             return player.sid
 
     # ---- flow ----
@@ -231,6 +241,7 @@ class Game:
             if self.status != QUESTION or (round_ is not None and round_ != self.round):
                 return None
             self.status = RESULTS
+            self.closed.set()
             self.round += 1
             self.touched = now
             self.last_results = self._results_payload()
@@ -239,6 +250,7 @@ class Game:
     def _open_next(self, now):
         self.q += 1
         self.status = QUESTION
+        self.closed = threading.Event()
         self.round += 1
         self.q_started = now
         self.deadline = now + self.questions[self.q]["time_limit"]
@@ -247,6 +259,7 @@ class Game:
 
     def _end(self, now):
         self.status = ENDED
+        self.closed.set()
         self.round += 1
         self.ended_at = now
         self.touched = now

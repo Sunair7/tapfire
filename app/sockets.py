@@ -54,15 +54,18 @@ def guarded(handler):
     return wrapper
 
 
-def _lookup(code):
+def _lookup(code, knows_secret=lambda game: False):
     """Find a live game by code. Misses count toward the per-IP limit, so codes can't be
-    discovered by guessing through join, rejoin or host_join."""
+    discovered by guessing through join, rejoin or host_join. Someone who holds a secret of
+    the game isn't guessing: a classmate's typos must not lock them out."""
     if not isinstance(code, str) or not CODE_RE.fullmatch(code):
         raise GameError("invalid")
+    game = gs.get_game(code)
+    if game and knows_secret(game):
+        return game
     ip = request.remote_addr
     if not rl.allowed(rl.FAILED_CODE_PER_IP, "badcode", ip):
         raise GameError("rate_limited")
-    game = gs.get_game(code)
     if game is None:
         rl.hit(rl.FAILED_CODE_PER_IP, "badcode", ip)
         raise GameError("game_not_found")
@@ -100,8 +103,11 @@ def _open_question(game, round_):
 
 
 def _timer(code, round_, delay):
-    socketio.sleep(max(0, delay))
-    _close(code, round_)
+    game = gs.get_game(code)
+    if game:
+        # Wakes as soon as the question closes, so skipped questions leave no sleeping threads.
+        game.closed.wait(max(0, delay))
+        _close(code, round_)
 
 
 def _close(code, round_):
@@ -145,6 +151,10 @@ def _release(sid):
 
 def _enter(game, player):
     gs.bind_sid(request.sid, game.code, player.pid)
+    if not socketio.server.manager.is_connected(request.sid, "/"):
+        # Dropped while joining, before the disconnect handler could find this player.
+        _release(request.sid)
+        raise GameError("not_joined")
     join_room(room(game.code))
     _roster_changed(game)
     return {
@@ -187,6 +197,7 @@ def _game_over(game):
     except Exception:
         log.exception("could not save game %s", game.code)
         db.session.rollback()
+        socketio.emit("game_saved", {"report_url": None}, to=host_room(game.code))
         _not_saved(game)
         return
     game.report_url = f"/history/{saved.id}"
@@ -199,8 +210,9 @@ def _game_over(game):
 @socketio.on("host_join")
 @guarded
 def host_join(data):
-    game = _lookup(data.get("code"))
-    if not gs.is_host(game, session.get("host_tokens")):
+    hosted = session.get("host_tokens")
+    game = _lookup(data.get("code"), lambda g: gs.is_host(g, hosted))
+    if not gs.is_host(game, hosted):
         raise GameError("not_host")
     _release(request.sid)
     gs.bind_sid(request.sid, game.code, gs.HOST)
@@ -283,9 +295,10 @@ def join(data):
 def rejoin(data):
     if not rl.hit(rl.JOIN_PER_SOCKET, "join", request.sid):
         raise GameError("rate_limited")
-    game = _lookup(data.get("code"))
+    token = data.get("token")
+    game = _lookup(data.get("code"), lambda g: g.player_by_token(token))
     _release(request.sid)
-    player, old_sid = game.rejoin(data.get("token"), request.sid, now())
+    player, old_sid = game.rejoin(token, request.sid, now())
     if old_sid and old_sid != request.sid:
         # Only one live socket per player: close the older tab or half-dead connection.
         gs.unbind_sid(old_sid)

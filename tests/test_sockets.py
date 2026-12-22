@@ -8,6 +8,7 @@ real background threads: wait_for() polls for their events.
 import math
 import subprocess
 import sys
+import threading
 import time
 from fractions import Fraction
 from pathlib import Path
@@ -349,7 +350,7 @@ def test_timer_closes_question_after_grace(host, players, clock, timers, monkeyp
     code, round_, delay = timers[-1]
     assert (code, delay) == (host.code, 20.5)
     slept = []
-    monkeypatch.setattr(socketio, "sleep", slept.append)
+    monkeypatch.setattr(gs.get_game(code).closed, "wait", slept.append)
     clock.t += 20.5  # last accepted moment
     assert players[0].emit("answer", {"q": 0, "choice": 0}, callback=True) == {"ok": True}
     inbox(host)
@@ -551,7 +552,7 @@ def test_any_event_rate_limit_per_socket(host, connect, limits_on):
 
 def test_failed_code_lookups_limited_per_ip(host, connect, limits_on, monkeypatch):
     monkeypatch.setattr(rl, "EVENT_PER_SOCKET", parse("1000/second"))
-    for _ in range(4):
+    for _ in range(12):
         s = connect()
         for _ in range(5):
             ack = s.emit(
@@ -571,7 +572,7 @@ def test_code_guessing_through_other_events_is_limited_per_ip(
     """game_not_found vs token_invalid/not_host tells a guesser which codes are live,
     so these lookups must count against the same per-IP budget as join."""
     monkeypatch.setattr(rl, "EVENT_PER_SOCKET", parse("1000/second"))
-    for _ in range(4):
+    for _ in range(12):
         s = connect()
         for _ in range(5):
             ack = s.emit(
@@ -580,6 +581,48 @@ def test_code_guessing_through_other_events_is_limited_per_ip(
             assert ack == {"ok": False, "error": "game_not_found"}
     ack = connect().emit(event, {"code": host.code, "token": "x"}, callback=True)
     assert ack == {"ok": False, "error": "rate_limited"}
+
+
+def test_a_classmates_typos_never_lock_out_the_host_or_a_player(
+    flask_app, http, host, players, connect, limits_on, monkeypatch
+):
+    monkeypatch.setattr(rl, "allowed", lambda *a: False)  # this IP is over the limit
+    code, ana = host.code, players[0]
+    assert connect().emit("rejoin", {"code": code, "token": ana.token}, callback=True)["ok"]
+    back = socketio.test_client(flask_app, flask_test_client=http)
+    assert back.emit("host_join", {"code": code}, callback=True)["ok"]
+    ack = connect().emit("rejoin", {"code": code, "token": "guess"}, callback=True)
+    assert ack == {"ok": False, "error": "rate_limited"}
+
+
+def test_a_phone_that_drops_while_joining_leaves_no_ghost(host, connect, monkeypatch):
+    p = connect()
+    real_bind = gs.bind_sid
+
+    def drop_first(sid, *args):
+        p.disconnect()  # its disconnect event finds nothing to release yet
+        real_bind(sid, *args)
+
+    monkeypatch.setattr(gs, "bind_sid", drop_first)
+    p.emit("join", {"code": host.code, "nickname": "Ana"})
+    game = gs.get_game(host.code)
+    assert [x.connected for x in game.players.values()] == [False]
+    assert game.players and not any(who != gs.HOST for _code, who in gs._sids.values())
+
+
+def test_a_closed_question_wakes_its_timer(host, players, clock, timers):
+    host.emit("start", {}, callback=True)
+    thread = threading.Thread(target=REAL_TIMER, args=timers[-1], daemon=True)
+    thread.start()
+    host.emit("reveal", {}, callback=True)
+    thread.join(3)  # it would sleep 20.5 s
+    assert not thread.is_alive()
+
+
+def test_socket_messages_are_capped_while_they_arrive():
+    eio = socketio.server.eio
+    assert eio.max_http_buffer_size == 16 * 1024
+    assert eio._async["websocket"].keywords == {"max_message_size": 16 * 1024}
 
 
 # ---- hostile input ----

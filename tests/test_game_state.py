@@ -107,14 +107,36 @@ def test_nickname_blocked(raw):
     assert err(new_game().add_player, raw, "s", 1.0) == "nickname_blocked"
 
 
-def test_game_full_counts_offline_players_and_frees_slot_on_kick():
+def test_full_lobby_gives_away_the_seat_of_a_player_who_left():
     g = new_game(max_players=2)
     a = g.add_player("Ana", "s1", 1.0)
     b = g.add_player("Bob", "s2", 1.0)
-    g.disconnect(b.pid, "s2")
     assert err(g.add_player, "Cyd", "s3", 1.0) == "game_full"
+    g.disconnect(b.pid, "s2")
+    assert err(g.add_player, "ana", "s3", 1.0) == "nickname_taken"
+    assert b.pid in g.players  # a refused join takes nobody's seat
+    c = g.add_player("Cyd", "s3", 1.0)
+    assert set(g.players) == {a.pid, c.pid}
+    assert err(g.rejoin, b.token, "s4", 1.0) == "token_invalid"
+
+
+def test_running_game_keeps_offline_seats_and_a_kick_frees_one():
+    g = new_game(max_players=2)
+    a = g.add_player("Ana", "s1", 1.0)
+    b = g.add_player("Bob", "s2", 1.0)
+    g.start(2.0)
+    g.disconnect(b.pid, "s2")
+    assert err(g.add_player, "Cyd", "s3", 3.0) == "game_full"
     g.kick(a.pid)
-    assert g.add_player("Cyd", "s3", 1.0).nickname == "Cyd"
+    assert g.add_player("Cyd", "s3", 3.0).nickname == "Cyd"
+    assert g.rejoin(b.token, "s4", 3.0)[0] is b
+
+
+def test_a_huge_nickname_is_refused_before_it_is_normalized(monkeypatch):
+    from app.services import moderation
+
+    monkeypatch.setattr(moderation, "unicodedata", None)  # normalizing would raise
+    assert moderation.normalize_nickname("a" + "\u0300\u0316" * 40) is None
 
 
 def test_join_after_end_is_game_over():
