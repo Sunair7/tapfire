@@ -400,8 +400,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 /* A phone on its side: all four answers must fit without scrolling. */
 @media (max-height: 479px) {
-  .p-q__text { margin-block: .6rem .75rem; }
-  .answer { min-height: 60px; padding-block: .5rem; }
+  .p-header { min-height: 44px; }
+  .p-q__text { margin-block: .4rem .5rem; font-size: 1.15rem; }
+  .answer { min-height: 56px; padding-block: .4rem; }
+  .player { padding-bottom: max(.5rem, env(safe-area-inset-bottom)); }
 }
 @media (min-width: 480px) and (min-height: 480px) {
   .answer {
