@@ -24,6 +24,7 @@ from ..models import (
 )
 from .progression import (
     BADGES,
+    current_streak,
     game_badges,
     games_badges,
     is_poll,
@@ -129,9 +130,8 @@ def _apply_progress(game, linked):
             )
             for code in new
         )
-        payloads.append(
-            progress(xp, before=before, after=after, badges=new, streak=user.daily_streak)
-        )
+        streak = current_streak(user.daily_streak, user.last_played_on, day)
+        payloads.append(progress(xp, before=before, after=after, badges=new, streak=streak))
     return payloads
 
 

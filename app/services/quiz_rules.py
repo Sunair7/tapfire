@@ -1,6 +1,7 @@
 """Quiz validation for the editor and the API (docs/CONTRACT.md section 8). Pure: no Flask."""
 
 import copy
+import re
 
 # Category ids; display names are the i18n keys category.<id>.
 CATEGORIES = [
@@ -62,8 +63,9 @@ def validate_quiz(data, existing_ids=()):
         errors.append({"path": path, "code": code})
 
     def text(path, value, limit, code):
-        """Trimmed string, or None (with an error) if it is not a string."""
-        if not isinstance(value, str):
+        """Trimmed string, or None (with an error) if it is not a string. PostgreSQL refuses
+        NUL, and half an emoji (a lone surrogate) cannot be encoded at all."""
+        if not isinstance(value, str) or re.search(r"[\x00\ud800-\udfff]", value):
             err(path, "invalid")
             return None
         value = value.strip()

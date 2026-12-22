@@ -122,6 +122,16 @@ def test_valid_quiz_returns_clean_data():
     assert data == before  # input not modified
 
 
+@pytest.mark.parametrize(
+    "bad", ["Space\x00Trivia", "Space \ud83d Trivia"], ids=["nul", "surrogate"]
+)
+def test_text_no_database_can_store_is_refused(bad):
+    assert errors_of(quiz(title=bad)) == [("title", "invalid")]
+    assert errors_of(quiz(questions=[question(options=["a", bad])])) == [
+        ("questions.0.options.1", "invalid")
+    ]
+
+
 def test_description_is_optional():
     data = quiz()
     del data["description"]

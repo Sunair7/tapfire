@@ -415,6 +415,12 @@ def test_joining_without_answering_keeps_no_streak_and_does_not_count(flask_app,
     assert p["badges"] == ["games_10"]
 
 
+def test_joining_without_answering_shows_a_lapsed_streak_as_0(flask_app, host_id, ana):
+    set_account(flask_app, ana, daily_streak=5, last_played_on=date(2026, 1, 1))
+    _, [p] = save(flask_app, solo(ana, host_id=host_id))
+    assert (p["xp_earned"], p["streak"]) == (0, 0)
+
+
 def test_one_seat_per_account_per_game_in_the_database(flask_app, host_id, ana):
     gid, _ = save(flask_app, solo(ana, right(0), host_id=host_id))
     with flask_app.app_context():
