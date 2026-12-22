@@ -1,4 +1,5 @@
-"""Development entry point: `python run.py`. Production runs gunicorn instead (see README)."""
+"""Development entry point: `python run.py`. Production runs `gunicorn run:app`, set up in
+gunicorn.conf.py (see docs/DEPLOY.md)."""
 
 import os
 
