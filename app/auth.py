@@ -1,6 +1,7 @@
 """Accounts: sign up, log in, log out."""
 
 from flask import Blueprint, flash, redirect, render_template, request, session, url_for
+from flask_limiter.util import get_remote_address
 from flask_login import login_user, logout_user
 from sqlalchemy.exc import IntegrityError
 
@@ -40,7 +41,7 @@ def render_auth(template, form):
 
 
 @bp.route("/signup", methods=["GET", "POST"])
-@limiter.limit("10 per minute", methods=["POST"])
+@limiter.limit("30 per minute", methods=["POST"])  # a whole classroom can share one IP
 def signup():
     form = SignupForm()
     if form.validate_on_submit():
@@ -61,8 +62,14 @@ def signup():
     return render_auth("auth/signup.html", form)
 
 
+def _login_key():
+    """Password guesses count per IP and account, so classmates don't use up each other's."""
+    return f"{get_remote_address()} {request.form.get('login', '').strip().lower()[:254]}"
+
+
 @bp.route("/login", methods=["GET", "POST"])
-@limiter.limit("10 per minute", methods=["POST"])
+@limiter.limit("30 per minute", methods=["POST"])
+@limiter.limit("10 per minute", methods=["POST"], key_func=_login_key)
 def login():
     form = LoginForm()
     if form.validate_on_submit():

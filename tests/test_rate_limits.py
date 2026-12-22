@@ -1,4 +1,4 @@
-"""10/min per IP on POST /login, /signup and /quizzes/<id>/host, in a separate app."""
+"""Per-IP limits on POST /login, /signup and /quizzes/<id>/host, in a separate app."""
 
 import pytest
 from conftest import FAST_HASH, log_in
@@ -33,13 +33,21 @@ def limited_app():
 
 
 @pytest.mark.parametrize("path", ["/login", "/signup"])
-def test_auth_posts_are_limited_to_10_per_minute(limited_app, path):
+def test_auth_posts_are_limited_to_30_per_minute(limited_app, path):
     client = limited_app.test_client()
-    for _ in range(10):
-        assert client.post(path, data={}).status_code == 200
-    resp = client.post(path, data={})
+    for i in range(30):
+        assert client.post(path, data={"login": f"user{i}"}).status_code == 200
+    resp = client.post(path, data={"login": "one more"})
     assert resp.status_code == 429
     assert client.get(path).status_code == 200  # GET is not limited
+
+
+def test_password_guesses_are_limited_per_account(limited_app):
+    client = limited_app.test_client()
+    for name in ["ana", "ANA", " ana "] * 3 + ["ana"]:
+        assert client.post("/login", data={"login": name, "password": "x"}).status_code == 200
+    assert client.post("/login", data={"login": "ana", "password": "x"}).status_code == 429
+    assert client.post("/login", data={"login": "bob", "password": "x"}).status_code == 200
 
 
 def test_hosting_a_quiz_is_limited_to_10_per_minute(limited_app):
