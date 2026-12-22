@@ -94,6 +94,11 @@ export const store = {
   remove(key) { try { localStorage.removeItem(key); } catch { /* private mode */ } },
 };
 
+// XP an anonymous player can still claim: {token, xp, until}. Forgotten only once the server has
+// the token (POST /claim redirects with this hash), so a failed request can be retried.
+export const CLAIM_KEY = 'tapfire.claim';
+if (location.hash === '#claimed') store.remove(CLAIM_KEY);
+
 // ---- sound, mute, vibration -----------------------------------------------
 const MUTE_KEY = 'tapfire.muted';
 let muted = store.get(MUTE_KEY) === true;

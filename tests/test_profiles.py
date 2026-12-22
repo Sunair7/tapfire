@@ -57,7 +57,7 @@ def cyd_game(flask_app, host_id):
 def test_claim_logged_in(flask_app, ana, cyd_game):
     http = client_for(flask_app, ana)
     resp = http.post("/claim", data={"token": "tok-Cyd"})
-    assert (resp.status_code, resp.headers["Location"]) == (302, "/profile")
+    assert (resp.status_code, resp.headers["Location"]) == (302, "/profile#claimed")
     assert flashes(http) == [("success", t("flash.claimed", xp=155))]
     assert account(flask_app, ana)[:3] == (155, 2, 1)
     assert http.get("/profile").headers["Location"] == "/u/Ana"
@@ -65,7 +65,7 @@ def test_claim_logged_in(flask_app, ana, cyd_game):
 
 def test_claim_logged_out_then_sign_up(flask_app, http, cyd_game):
     resp = http.post("/claim", data={"token": "tok-Cyd"})
-    assert (resp.status_code, resp.headers["Location"]) == (302, "/signup")
+    assert (resp.status_code, resp.headers["Location"]) == (302, "/signup#claimed")
     with http.session_transaction() as s:
         assert s["claim"] == "tok-Cyd"
         assert "_flashes" not in s
@@ -106,7 +106,7 @@ def test_failed_login_keeps_the_pending_claim(flask_app, http, ana, cyd_game):
 
 def test_claim_logged_out_with_a_bad_token(flask_app, http, cyd_game, rendered):
     resp = http.post("/claim", data={"token": "nope"})
-    assert resp.headers["Location"] == "/signup"
+    assert resp.headers["Location"] == "/signup#claimed"
     assert flashes(http) == [("error", t("flash.claim_failed"))]
     with http.session_transaction() as s:
         assert "claim" not in s
@@ -158,7 +158,7 @@ def test_claim_refused(flask_app, host_id, ana, make_user, case):
     }.get(case, {"token": token})
     http = client_for(flask_app, who)
     resp = http.post("/claim", data=data)
-    assert (resp.status_code, resp.headers["Location"]) == (302, "/profile")
+    assert (resp.status_code, resp.headers["Location"]) == (302, "/profile#claimed")
     assert flashes(http) == [("error", t("flash.claim_failed"))]
     assert account(flask_app, who) == before
 
@@ -183,7 +183,7 @@ def test_claim_needs_a_csrf_token(csrf_app):
     html = http.get("/play").get_data(as_text=True)
     token = re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)  # the claim form
     resp = http.post("/claim", data={"token": "tok-Cyd", "csrf_token": token})
-    assert (resp.status_code, resp.headers["Location"]) == (302, "/signup")
+    assert (resp.status_code, resp.headers["Location"]) == (302, "/signup#claimed")
 
 
 @pytest.fixture
@@ -198,9 +198,9 @@ def limited_app():
         yield app
 
 
-def test_claim_is_limited_to_30_per_minute(limited_app):
+def test_a_full_room_can_claim_at_once_but_not_without_limit(limited_app):
     http = limited_app.test_client()
-    for _ in range(30):
+    for _ in range(120):
         assert http.post("/claim", data={"token": "x"}).status_code == 302
     assert http.post("/claim", data={"token": "x"}).status_code == 429
 

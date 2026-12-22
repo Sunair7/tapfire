@@ -3,7 +3,7 @@
 
 from datetime import date
 
-from flask import Blueprint, flash, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user
 from sqlalchemy import func, select
 
@@ -24,6 +24,8 @@ bp = Blueprint("profile", __name__)
 
 @bp.get("/u/<username>")
 def show(username):
+    if "\0" in username:  # PostgreSQL refuses to search for it
+        abort(404)
     # Usernames are ASCII, so Python's lower() matches the database's (and its index).
     user = db.first_or_404(select(User).where(func.lower(User.username) == username.lower()))
     earned = dict(
@@ -74,14 +76,15 @@ def claim_and_flash(token):
 
 @bp.post("/claim", endpoint="claim")
 # Tokens are 192-bit secrets, so this only caps load. A room behind one IP claims together.
-@limiter.limit("30 per minute")
+@limiter.limit("120 per minute")
 def claim_xp():
+    # "#claimed" tells the browser that this server has the token now (static/js/common.js).
     token = request.form.get("token")
     if current_user.is_authenticated:
         claim_and_flash(token)
-        return redirect(url_for("profile.me"))
+        return redirect(url_for("profile.me", _anchor="claimed"))
     if pending_claim_xp(token) is None:
         flash(t("flash.claim_failed"), "error")
     else:
         session["claim"] = token  # claimed after signup or login (app/auth.py)
-    return redirect(url_for("auth.signup"))
+    return redirect(url_for("auth.signup", _anchor="claimed"))

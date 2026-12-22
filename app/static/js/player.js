@@ -1,11 +1,10 @@
 // Player page: join, answer, see results. States are <section class="p-view"> elements.
 import {
-  t, errorText, num, $, el, cloneShape, cloneIcon, announce, countdown, store, reducedMotion,
+  t, errorText, num, $, el, cloneShape, cloneIcon, announce, countdown, store, CLAIM_KEY, reducedMotion,
   playSound, vibrate, bindMuteButton, createSocket, emitAck,
 } from './common.js';
 
 const STORE_KEY = 'tapfire.player';
-const CLAIM_KEY = 'tapfire.claim'; // {token, xp, until}: claimable XP outlives a reload (24 h)
 const CLAIM_MS = 24 * 60 * 60 * 1000;
 const app = $('player-app');
 const live = $('p-live');
@@ -118,14 +117,15 @@ function onJoined(res, code, isRejoin) {
 }
 
 // Runs on the first connect (page load) and on every reconnect.
-socket.on('connect', async () => {
+async function rejoin() {
   if (!canRejoin()) return;
   const { code, token } = stored;
   const res = await emitAck(socket, 'rejoin', { code, token });
   if (res.ok) return onJoined(res, code, true);
-  if (res.error === 'timeout') {
-    // Not an error ack: keep the entry so the next reconnect can retry.
-    if (!me) showJoin(errorText('timeout'));
+  if (!['token_invalid', 'game_not_found'].includes(res.error)) {
+    // The seat may still be there (no reply, or too many tries): keep it and retry.
+    if (!me) showJoin(errorText(res.error));
+    setTimeout(() => { if (socket.connected) rejoin(); }, 5000);
     return;
   }
   store.remove(STORE_KEY);
@@ -137,7 +137,9 @@ socket.on('connect', async () => {
   $('p-me').hidden = true;
   stopTimer();
   showJoin(errorText(res.error));
-});
+}
+
+socket.on('connect', rejoin);
 
 function applyState(s, isRejoin) {
   if (s.status === 'ended') {
@@ -402,9 +404,6 @@ function offerPendingClaim() {
   form.elements.token.value = pending.token;
   form.querySelector('.xp-note').textContent = t('progress.pending', { xp: num(pending.xp) });
   form.hidden = false;
-}
-for (const id of ['xp-claim', 'join-claim']) {
-  $(id).addEventListener('submit', () => store.remove(CLAIM_KEY)); // the server keeps it from here
 }
 offerPendingClaim();
 
