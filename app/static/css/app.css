@@ -310,7 +310,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   min-height: 64px;
   padding-top: env(safe-area-inset-top);
 }
-.p-header__home { border-radius: var(--radius-sm); }
+.p-header__home { display: grid; place-content: center; min-width: 44px; min-height: 44px; border-radius: var(--radius-sm); }
 .p-header__home img { width: auto; height: 28px; }
 .p-header__me {
   margin-left: auto;
@@ -397,6 +397,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .answer .shape { width: 1.75rem; height: 1.75rem; }
 @media (min-width: 480px) {
   .p-answers { grid-template-columns: 1fr 1fr; }
+}
+/* A phone on its side: all four answers must fit without scrolling. */
+@media (max-height: 479px) {
+  .p-q__text { margin-block: .6rem .75rem; }
+  .answer { min-height: 60px; padding-block: .5rem; }
+}
+@media (min-width: 480px) and (min-height: 480px) {
   .answer {
     flex-direction: column;
     align-items: flex-start;
@@ -934,7 +941,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   min-height: var(--header-h);
   margin-inline: auto;
 }
-.site-header__logo { flex: none; border-radius: var(--radius-sm); }
+.site-header__logo { display: grid; place-content: center; flex: none; min-width: 44px; min-height: 44px; border-radius: var(--radius-sm); }
 .site-header__logo img { width: auto; height: 28px; }
 .site-nav { display: flex; align-items: center; gap: .5rem; min-width: 0; margin-left: auto; }
 .nav-link {
@@ -1534,6 +1541,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .lb-table td:first-child { width: 1%; }
 .lb-table .lb-player { white-space: normal; }
 .lb-player__name { color: var(--text); font-weight: 700; text-decoration: none; overflow-wrap: anywhere; border-radius: 4px; }
+/* The link covers the whole name cell: an easy tap on a phone. */
+.lb-player { position: relative; }
+.lb-player__name::after { content: ""; position: absolute; inset: 0; }
 .lb-player__name:hover { text-decoration: underline; }
 .lb-player .tag--sm { margin-left: .5em; vertical-align: middle; font-size: .75rem; }
 .lb-player__level { display: block; margin-top: .1rem; color: var(--text-muted); font-size: .85rem; font-weight: 600; }
