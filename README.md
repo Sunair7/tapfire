@@ -4,7 +4,7 @@ A live quiz game for a room full of phones. The host puts a join code on the big
 
 ![A full game: the big screen on the left, one player's phone on the right](docs/img/gameplay.gif)
 
-**Status:** everything runs locally. Public hosting is the next step, on its own branch.
+**Status:** everything runs locally, and the app is ready to host: see [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Features
 
@@ -36,7 +36,7 @@ On a phone:
 | Part | Choice |
 | --- | --- |
 | Server | Python, Flask, Flask-SocketIO in threading mode |
-| Data | SQLAlchemy and Flask-Migrate; SQLite in development, PostgreSQL planned for production |
+| Data | SQLAlchemy and Flask-Migrate; SQLite in development, PostgreSQL in production |
 | Accounts and safety | Flask-Login, Flask-WTF, Flask-Limiter, Flask-Talisman |
 | Pages | Jinja2, plain CSS, vanilla JavaScript modules. No front-end framework, no build step |
 | Browser libraries | Socket.IO client, canvas-confetti, ZzFX for generated sounds |
@@ -87,6 +87,8 @@ python scripts/simulate_players.py --code 123456 --bots 30
 
 This works with any quiz, including your own: the bots learn each answer when it is revealed and check their own points. `WARN` lines mean a question reached a bot late (a busy laptop or Wi-Fi); `FAIL` lines are real problems.
 
+To run the tests on PostgreSQL, set `TEST_DATABASE_URL` to an **empty** database. The tests delete every table in it. GitHub Actions does this on each push, and also plays a bot game on gunicorn (`.github/workflows/ci.yml`).
+
 ## How it works
 
 - The server owns the timer, the scoring and the correct answers. Phones never see the answer before the reveal.
@@ -127,8 +129,9 @@ migrations/            database migrations (Flask-Migrate)
 scripts/seed_data.py   demo accounts, quizzes, players and games
 scripts/simulate_players.py   bot players for load tests and demos
 tests/                 pytest suite
-docs/                  contract, architecture and README images
+docs/                  contract, architecture, deploy guide and README images
 config.py, run.py
+gunicorn.conf.py, render.yaml   production server and host settings
 ```
 
 ## What I'd improve

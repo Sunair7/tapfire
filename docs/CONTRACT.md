@@ -634,4 +634,13 @@ My quizzes links each played quiz to its stats page.
 - **Size limits:** a socket message over 16 KB closes the connection while it is still arriving. A nickname over 64 raw characters is `nickname_invalid` before any Unicode work. `<int:id>` in a URL takes up to 9 digits, else 404.
 - **Production key:** the app refuses to start in production with a `SECRET_KEY` under 32 characters, which covers the placeholders in `config.py` and `.env.example`.
 - **Account forms** read form fields only, never JSON.
-- **Hosting branch:** ProxyFix, refusing SQLite in production, host files and the deploy guide.
+
+## 13. Hosting
+
+Steps and the list of settings are in [DEPLOY.md](DEPLOY.md).
+
+- **One process:** `gunicorn.conf.py` sets one worker and 200 threads. A connected socket holds one thread. Never raise `workers` while `game_state.py` is in memory.
+- **Database:** the app refuses to start in production on SQLite. Connections are tested before use (`pool_pre_ping`), because a hosted database drops idle ones.
+- **Visitor address:** `PROXY_COUNT` is the number of trusted reverse proxies. ProxyFix wraps the whole app, Socket.IO included, so HTTP and socket limits see the same address. At 0, `X-Forwarded-For` is ignored.
+- **`GET /healthz`** returns `{"ok": true, "ip": "<caller's address>"}`. It does not touch the database.
+- **Migrations** run in the build step, before the new version starts. The old version is still serving then, so a migration must not break it: add first, remove in a later deploy.
