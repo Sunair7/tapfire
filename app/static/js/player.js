@@ -18,6 +18,7 @@ let stored = store.get(STORE_KEY);
 let rejoinAllowed = false; // true once this page joined, so reconnects always rejoin
 let currentQ = -1;         // highest q seen in any question or results payload
 let shownQ = -1;           // q of the last question shown to this player
+let lastQuestion = null;   // QuestionPayload of shownQ
 let resultsQ = -1;         // q of the last results shown
 let answered = null;       // {q, choice} for the open question
 let over = false;          // game ended or kicked: never rejoin again
@@ -132,7 +133,7 @@ socket.on('connect', async () => {
   me = null;
   rejoinAllowed = false;
   currentQ = shownQ = resultsQ = -1; // a new game starts its own q count
-  answered = null;
+  answered = lastQuestion = null;
   $('p-me').hidden = true;
   stopTimer();
   showJoin(errorText(res.error));
@@ -145,9 +146,14 @@ function applyState(s, isRejoin) {
   }
   if (s.status === 'lobby') return showLobby();
   currentQ = Math.max(currentQ, s.q);
+  if (s.question) lastQuestion = s.question;
+  if (s.choice != null) answered = { q: s.q, choice: s.choice };
   if (s.status === 'question') {
+    if (s.answered) {
+      shownQ = s.q; // after a page reload: the results are for a question this player answered
+      return showLocked(s.choice);
+    }
     if (s.question) return showQuestion(s.question);
-    if (s.answered) return showLocked(answered?.q === s.q ? answered.choice : null);
     return showMsg('late');
   }
   if (s.status === 'results' && s.results) {
@@ -195,16 +201,18 @@ function showQuestion(p) {
   const same = p.q === shownQ && view === 'question';
   currentQ = p.q;
   shownQ = p.q;
+  lastQuestion = p;
   startTimer(p.remaining_ms, p.time_limit_ms);
   if (same) return;
 
   answered = null;
   $('q-progress').textContent = t('player.progress', { n: p.q + 1, total: p.total });
-  $('q-points').textContent = t('player.points', { points: num(p.points) });
+  const poll = p.type === 'poll';
+  $('q-points').textContent = poll ? t('player.poll_prompt') : t('player.points', { points: num(p.points) });
   $('q-text').textContent = p.text;
   $('q-answers').replaceChildren(...p.options.map((text, i) => answerButton(i, text, p.q)));
   show('question');
-  announce(live, t('player.question_of', { n: p.q + 1, total: p.total }));
+  announce(live, t(poll ? 'player.announce_poll' : 'player.question_of', { n: p.q + 1, total: p.total }));
 }
 
 socket.on('question', showQuestion);
@@ -236,6 +244,8 @@ function showLocked(choice) {
     tile.append(cloneShape(choice));
   }
   tile.hidden = choice == null;
+  const voted = lastQuestion?.q === currentQ && lastQuestion.type === 'poll';
+  $('locked-title').textContent = t(voted ? 'player.vote_counted' : 'player.locked_heading');
   $('locked-error').textContent = '';
   $('locked-retry').hidden = true;
   show('locked');
@@ -250,6 +260,11 @@ function showResult(r, fromRejoin = false) {
   const mine = r.standings.find((s) => s.id === me?.player_id);
   // Joined after this question opened: nothing to score yet.
   if (!mine || (shownQ !== r.q && !fromRejoin)) return showMsg('late');
+
+  const poll = r.correct == null;
+  $('result-icon').hidden = $('result-stats').hidden = poll;
+  $('result-votes').hidden = !poll;
+  if (poll) return showPollResult(r, mine);
 
   const box = $('v-result');
   const count = num(r.standings.length);
@@ -288,6 +303,30 @@ function showResult(r, fromRejoin = false) {
   }
 }
 
+// Vote bars with this player's pick marked. No right or wrong, points or sound.
+function showPollResult(r, mine) {
+  const options = lastQuestion?.q === r.q ? lastQuestion.options : [];
+  const pick = mine.answered_last && answered?.q === r.q ? answered.choice : null;
+  const total = r.counts.reduce((a, b) => a + b, 0);
+  $('v-result').dataset.tone = 'neutral';
+  $('result-title').textContent = t('player.poll_results');
+  $('result-points').hidden = true;
+  $('result-votes').replaceChildren(...r.counts.map((n, i) => {
+    const fill = el('span', { class: 'rq-bar__fill' });
+    fill.style.setProperty('--share', String(total ? n / total : 0));
+    return el('li', { class: `rq-opt ans-${i}${i === pick ? ' is-mine' : ''}` }, [
+      el('span', { class: 'shape-tile rq-opt__shape' }, cloneShape(i)),
+      el('span', { class: 'rq-opt__text', text: options[i] ?? t('player.option_n', { n: i + 1 }) }),
+      i === pick ? el('span', { class: 'tag tag--sm', text: t('player.your_vote') }) : null,
+      el('span', { class: 'rq-opt__stats' }, [
+        el('span', { class: 'rq-bar', 'aria-hidden': 'true' }, fill),
+        el('span', { class: 'rq-opt__count', text: t('report.option_votes', { count: num(n), pct: total ? Math.round(n * 100 / total) : 0 }) }),
+      ]),
+    ]);
+  }));
+  show('result'); // moves focus to the title, just above the bars
+}
+
 socket.on('results', (r) => showResult(r));
 
 // ---- game over / kicked ---------------------------------------------------
@@ -302,11 +341,13 @@ function finish() {
 function showFinal(f) {
   finish();
   const standings = f?.standings || [];
-  const mine = standings.find((s) => s.id === me?.player_id);
+  const pollOnly = Boolean(f?.poll_only); // no rank or score, and polls earn no XP to show or claim
+  if (pollOnly) progressShown = true;
+  const mine = pollOnly ? null : standings.find((s) => s.id === me?.player_id);
   const won = mine?.rank === 1;
   setIcon($('final-icon'), won ? 'crown' : 'flag');
   $('final-icon').classList.toggle('badge-icon--gold', won);
-  $('final-title').textContent = t(won ? 'player.final_winner' : 'player.final_heading');
+  $('final-title').textContent = t(pollOnly ? 'player.final_poll' : won ? 'player.final_winner' : 'player.final_heading');
   $('final-rank').textContent = mine ? t('player.rank_of', { rank: num(mine.rank), count: num(standings.length) }) : '';
   $('final-score').textContent = mine ? t('player.score', { score: num(mine.score) }) : '';
   show('final');

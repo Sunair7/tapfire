@@ -1,4 +1,4 @@
-// Host (big screen) page: lobby, questions, results, leaderboard, final podium.
+// Host (big screen) page: lobby, questions, results, leaderboard, final podium (or thanks after a poll).
 import {
   t, errorText, num, $, el, cloneShape, cloneIcon, announce, countdown, reducedMotion,
   playSound, bindMuteButton, createSocket, emitAck,
@@ -22,6 +22,7 @@ const RING_LENGTH = 282.74; // 2 * PI * r, r = 45
 let view = 'lobby';
 let lobby = { players: [], count: 0, max: Number(app.dataset.max) };
 let currentQ = -1;
+let poll = false;         // the current round is a poll: live bars, no right answer, no leaderboard
 let lastQuestion = null;  // QuestionPayload of the current round
 let lastResults = null;   // ResultsPayload of the current round
 let prevStandings = null; // standings of the round before, for the leaderboard FLIP
@@ -56,8 +57,9 @@ function syncControls() {
   ctl.start.disabled = lobby.count < 1;
   ctl.reveal.hidden = view !== 'question';
   ctl.next.hidden = view !== 'results' && view !== 'board';
-  $('h-next-label').textContent = view !== 'board' ? t('host.next')
-    : t(lastResults?.is_last ? 'host.final_results' : 'host.next_question');
+  // A poll's results go straight on; a last poll says "Finish", since a poll-only game has no final results.
+  $('h-next-label').textContent = view !== 'board' && !poll ? t('host.next')
+    : t(!lastResults?.is_last ? 'host.next_question' : poll ? 'host.finish' : 'host.final_results');
   ctl.end.hidden = view === 'final' || view === 'lost';
   ctl.home.hidden = view !== 'final';
   ctl.report.hidden = view !== 'final' || !reportUrl;
@@ -90,7 +92,7 @@ function confirmDialog(dialog) {
 
 ctl.start.addEventListener('click', () => act(ctl.start, 'start'));
 ctl.reveal.addEventListener('click', () => act(ctl.reveal, 'reveal'));
-ctl.next.addEventListener('click', () => (view === 'results' ? showBoard() : act(ctl.next, 'next')));
+ctl.next.addEventListener('click', () => (view === 'results' && !poll ? showBoard() : act(ctl.next, 'next')));
 ctl.end.addEventListener('click', async () => {
   if (await confirmDialog($('end-dialog'))) act(ctl.end, 'end');
 });
@@ -147,7 +149,10 @@ function rebuild(s) {
   savesHistory = s.saves_history !== false;
   setReport(s.report_url);
   renderLobby(s.lobby, false);
-  if (s.status === 'question' && s.question) showQuestion(s.question, s.answer_count);
+  if (s.status === 'question' && s.question) {
+    showQuestion(s.question, s.answer_count);
+    if (s.votes) showVotes({ q: s.q, counts: s.votes });
+  }
   else if (s.status === 'results' && s.results) {
     if (s.question) lastQuestion = s.question; // lets a reconnecting host redraw option text
     showResults(s.results);
@@ -233,8 +238,24 @@ function renderOptions(options) {
   }));
 }
 
+// Counts and share bars on the option cards.
+function setBars(cards, counts) {
+  const sum = counts.reduce((a, b) => a + b, 0);
+  cards.forEach((li, i) => {
+    const n = counts[i] || 0;
+    li.querySelector('.opt__count').textContent = num(n);
+    li.querySelector('.opt__fill').style.setProperty('--share', String(sum ? n / sum : 0));
+  });
+}
+
+function setPoll(on) {
+  poll = on;
+  $('v-round').classList.toggle('is-poll', on);
+  $('r-poll').hidden = !on;
+}
+
 function setAnswered(c) {
-  $('r-answered').textContent = t('host.answered', { answered: num(c.answered), eligible: num(c.eligible) });
+  $('r-answered').textContent = t(poll ? 'host.voted' : 'host.answered', { answered: num(c.answered), eligible: num(c.eligible) });
 }
 
 function setRoundHeader(q, total, text) {
@@ -267,6 +288,7 @@ function showQuestion(q, count) {
   const same = view === 'question' && q.q === currentQ;
   currentQ = q.q;
   lastQuestion = q;
+  setPoll(q.type === 'poll');
   startRing(q.remaining_ms, q.time_limit_ms);
   setAnswered(count || { answered: 0, eligible: lobby.count });
   if (same) return;
@@ -274,8 +296,9 @@ function showQuestion(q, count) {
   setMsg('');
   setRoundHeader(q.q, q.total, q.text);
   $('r-points').textContent = t('host.points', { points: num(q.points) });
-  $('r-points').hidden = false;
+  $('r-points').hidden = poll;
   renderOptions(q.options);
+  if (poll) setBars([...$('r-options').children], []);
   $('v-round').classList.remove('is-results');
   $('h-ring').hidden = false;
   show('question', t('host.question_of', { n: q.q + 1, total: q.total }));
@@ -283,6 +306,11 @@ function showQuestion(q, count) {
 
 socket.on('question', (q) => showQuestion(q));
 socket.on('answer_count', (c) => { if (view === 'question') setAnswered(c); });
+
+function showVotes(v) {
+  if (view === 'question' && v.q === currentQ) setBars([...$('r-options').children], v.counts);
+}
+socket.on('poll_votes', showVotes);
 
 function showResults(r) {
   if (r.q < currentQ) return; // stale
@@ -293,33 +321,32 @@ function showResults(r) {
   // Already past results for this round (e.g. reconnect while on the leaderboard).
   if (r.q === currentQ && (view === 'results' || view === 'board')) return;
   currentQ = r.q;
+  setPoll(r.correct == null);
   stopRing();
   setMsg('');
 
   // ResultsPayload has no question text: reuse the round we showed, or fall back to shapes only.
   const known = lastQuestion?.q === r.q;
   setRoundHeader(r.q, r.total, known ? lastQuestion.text : t('host.results_heading'));
-  $('r-points').hidden = !known;
+  $('r-points').hidden = !known || poll;
   renderOptions(known ? lastQuestion.options : r.counts.map(() => ''));
   setAnswered({ answered: r.answered, eligible: r.eligible });
   $('v-round').classList.add('is-results');
   $('h-ring').hidden = true;
 
-  const sum = r.counts.reduce((a, b) => a + b, 0);
   const cards = [...$('r-options').children];
-  cards.forEach((li, i) => {
-    const correct = r.correct.includes(i);
-    li.classList.toggle('is-correct', correct);
-    li.classList.toggle('is-dim', !correct);
-    li.querySelector('.opt__count').textContent = num(r.counts[i] || 0);
-  });
-  show('results', t('host.announce_results', { n: r.q + 1 }));
-  // Grow the bars after the cards are on screen.
-  requestAnimationFrame(() => requestAnimationFrame(() => {
+  if (poll) {
+    setBars(cards, r.counts); // the live bars are already there: no growing from zero again
+  } else {
     cards.forEach((li, i) => {
-      li.querySelector('.opt__fill').style.setProperty('--share', String(sum ? (r.counts[i] || 0) / sum : 0));
+      const correct = r.correct.includes(i);
+      li.classList.toggle('is-correct', correct);
+      li.classList.toggle('is-dim', !correct);
     });
-  }));
+    // Grow the bars after the cards are on screen.
+    requestAnimationFrame(() => requestAnimationFrame(() => setBars(cards, r.counts)));
+  }
+  show('results', t('host.announce_results', { n: r.q + 1 }));
 }
 
 socket.on('results', (r) => showResults(r));
@@ -403,6 +430,12 @@ function showFinal(f) {
   stopRing();
   const first = view !== 'final';
   const standings = f.standings || [];
+  if (f.poll_only) {
+    SECTIONS.final = 'v-thanks';
+    const n = standings.length;
+    $('thanks-count').textContent = t(n === 1 ? 'host.thanks_count_one' : 'host.thanks_count_other', { count: num(n) });
+    return show('final', $('thanks-count').textContent);
+  }
 
   $('podium').replaceChildren(...standings.slice(0, 3).map((s, i) => el('li', {
     class: `podium__col podium__col--${i + 1}`,

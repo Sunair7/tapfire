@@ -79,13 +79,19 @@
       </div>
     </div>
     <p class="field-error" data-ref="card-err" hidden></p>
+    <fieldset class="q-type">
+      <legend class="sr-only">{{ t('editor.type_label') }}</legend>
+      <label class="q-type__option"><input class="q-type__input" type="radio" data-field="type" value="mc"><span>{{ t('editor.type_mc') }}</span></label>
+      <label class="q-type__option"><input class="q-type__input" type="radio" data-field="type" value="poll"><span>{{ t('editor.type_poll') }}</span></label>
+    </fieldset>
+    <p class="field-error" data-ref="type-err" hidden></p>
     <div class="field">
       <label class="label" data-ref="text-label">{{ t('editor.question_label') }}</label>
       <textarea class="input textarea" rows="2" data-field="text" maxlength="{{ editor_config.limits.question[1] }}" placeholder="{{ t('editor.question_placeholder') }}"></textarea>
       <div class="field__foot"><p class="field-error" data-ref="text-err" hidden></p><span class="counter" data-counter="text" aria-hidden="true"></span></div>
     </div>
     <fieldset class="answers" data-ref="answers">
-      <legend class="label">{{ t('editor.answers_label') }} <span class="label__opt">{{ t('editor.answers_hint') }}</span></legend>
+      <legend class="label">{{ t('editor.answers_label') }} <span class="label__opt quiz-only">{{ t('editor.answers_hint') }}</span></legend>
       <ol class="answers__list" data-ref="options"></ol>
       <button class="btn btn--ghost btn--sm answers__add" type="button" data-action="add-option">{{ icon('plus') }}<span>{{ t('editor.add_option') }}</span></button>
       <p class="field-error" data-ref="options-err" hidden></p>
@@ -99,7 +105,7 @@
         </select>
         <p class="field-error" data-ref="time-err" hidden></p>
       </div>
-      <div class="field">
+      <div class="field quiz-only">
         <label class="label" data-ref="points-label">{{ t('editor.points_label') }}</label>
         <select class="input select" data-field="points">
           {% set point_keys = {500: 'editor.points_half', 1000: 'editor.points_standard', 2000: 'editor.points_double'} %}
@@ -114,7 +120,7 @@
   <li class="answer-row">
     <span class="shape-tile answer-row__shape" data-ref="shape"></span>
     <input class="input answer-row__input" type="text" data-field="option" maxlength="{{ editor_config.limits.option[1] }}" autocomplete="off">
-    <label class="correct"><input class="correct__input" type="radio" data-field="correct"><span class="correct__box">{{ icon('check') }}</span></label>
+    <label class="correct quiz-only"><input class="correct__input" type="radio" data-field="correct"><span class="correct__box">{{ icon('check') }}</span></label>
     <button class="icon-btn answer-row__remove" type="button" data-action="remove-option">{{ icon('x') }}</button>
     <p class="field-error answer-row__error" data-ref="option-err" hidden></p>
   </li>

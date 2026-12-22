@@ -24,7 +24,7 @@ const LIMIT_OF = {
 };
 
 let uidSeq = 0;
-let state;            // {id, title, description, category, questions: [{uid, id, text, options, correct, time_limit, points}]}
+let state;            // {id, title, description, category, questions: [{uid, id, type, text, options, correct, time_limit, points}]}
 let saved = '';       // payload JSON of the last saved (or loaded) quiz
 let version = 0;      // bumps on every edit, so a save response knows if the user typed meanwhile
 let errors = [];      // [{key, code}]; question keys use the uid, so errors follow a moved card
@@ -36,11 +36,12 @@ function question(q = {}) {
   return {
     uid: ++uidSeq,
     id: q.id ?? null,
+    type: q.type ?? 'mc',
     text: q.text ?? '',
     options: q.options?.length ? [...q.options] : ['', '', '', ''],
     correct: Number.isInteger(q.correct?.[0]) ? q.correct[0] : null,
     time_limit: q.time_limit ?? DEFAULT_TIME,
-    points: q.points ?? DEFAULT_POINTS,
+    points: q.points || DEFAULT_POINTS, // a poll has 0
   };
 }
 
@@ -54,6 +55,8 @@ function fromData(d) {
   };
 }
 
+const isPoll = (q) => q.type === 'poll';
+
 // QuizData as the server expects it: ids only for things that already exist.
 function payload(s = state) {
   return {
@@ -63,11 +66,13 @@ function payload(s = state) {
     category: s.category,
     questions: s.questions.map((q) => ({
       ...(q.id != null && { id: q.id }),
+      type: q.type,
       text: q.text,
       options: [...q.options],
-      correct: q.correct == null ? [] : [q.correct],
+      // A poll keeps its right answer and points in `state` only, for switching back.
+      correct: isPoll(q) ? null : q.correct == null ? [] : [q.correct],
       time_limit: q.time_limit,
-      points: q.points,
+      points: isPoll(q) ? 0 : q.points,
     })),
   };
 }
@@ -95,9 +100,9 @@ function validate() {
       else if (seen.has(norm)) add(`${k}:options:${j}`, 'option_duplicate');
       seen.add(norm);
     });
-    if (q.correct == null || q.correct >= q.options.length) add(`${k}:correct`, 'correct_invalid');
+    if (!isPoll(q) && (q.correct == null || q.correct >= q.options.length)) add(`${k}:correct`, 'correct_invalid');
     if (!config.time_limits.includes(q.time_limit)) add(`${k}:time_limit`, 'time_limit_invalid');
-    if (!config.points.includes(q.points)) add(`${k}:points`, 'points_invalid');
+    if (!isPoll(q) && !config.points.includes(q.points)) add(`${k}:points`, 'points_invalid');
   }
   const n = state.questions.length;
   if (n < L.questions[0] || n > L.questions[1]) add('questions', 'questions_count');
@@ -111,7 +116,7 @@ function keyFromPath(path, uids) {
   const uid = uids[Number(n)];
   if (n === undefined || uid === undefined) return 'questions';
   if (field === 'options' && j !== undefined) return `${uid}:options:${j}`;
-  return ['text', 'options', 'correct', 'time_limit', 'points'].includes(field) ? `${uid}:${field}` : `${uid}`;
+  return ['type', 'text', 'options', 'correct', 'time_limit', 'points'].includes(field) ? `${uid}:${field}` : `${uid}`;
 }
 
 function errorMessage(code) {
@@ -136,6 +141,7 @@ function target(key) {
     return spot(t('editor.where_option', { n, m: Number(j) + 1 }), `${p}-opt${j}`, `${p}-opt${j}-err`);
   }
   if (field === 'options') return spot(t('editor.where_options', { n }), `${p}-opt0`, `${p}-options-err`, false);
+  if (field === 'type') return spot(t('editor.where_type', { n }), `${p}-type-mc`, `${p}-type-err`);
   if (field === 'correct') return spot(t('editor.where_correct', { n }), `${p}-correct0`, `${p}-correct-err`);
   if (field === 'time_limit') return spot(t('editor.where_time', { n }), `${p}-time`, `${p}-time-err`);
   if (field === 'points') return spot(t('editor.where_points', { n }), `${p}-points`, `${p}-points-err`);
@@ -219,6 +225,7 @@ function buildCard(q, i) {
   const n = i + 1;
   const total = state.questions.length;
   card.dataset.index = i;
+  card.classList.toggle('is-poll', isPoll(q));
 
   const title = ref('title');
   title.id = `${p}-title`;
@@ -232,6 +239,12 @@ function buildCard(q, i) {
     btn.setAttribute('aria-disabled', String(blocked[action]));
   }
   ref('card-err').id = `${p}-err`;
+
+  for (const radio of card.querySelectorAll('[data-field="type"]')) {
+    wire(radio, `${p}-type-${radio.value}`, null, `${p}-type-err`);
+    Object.assign(radio, { name: `${p}-type`, checked: radio.value === q.type });
+  }
+  ref('type-err').id = `${p}-type-err`;
 
   const text = wire(card.querySelector('[data-field="text"]'), `${p}-text`, null, `${p}-text-err`);
   text.value = q.text;
@@ -313,6 +326,10 @@ function onEdit(e) {
     const q = state.questions[Number(card.dataset.index)];
     if (field === 'option') q.options[Number(node.closest('.answer-row').dataset.index)] = node.value;
     else if (field === 'text') q.text = node.value;
+    else if (field === 'type') {
+      q.type = node.value;
+      card.classList.toggle('is-poll', isPoll(q));
+    }
     else q[field] = Number(node.value); // correct, time_limit, points
   }
   const counter = node.closest('.field')?.querySelector('[data-counter]');
@@ -386,6 +403,9 @@ function onSaved(data, sentVersion, uids, isNew) {
   const fresh = fromData(data.quiz);
   saved = JSON.stringify(payload(fresh));
   if (version === sentVersion) {
+    fresh.questions.forEach((q, i) => {
+      if (isPoll(q)) ({ correct: q.correct, points: q.points } = state.questions[i]); // not in the reply
+    });
     state = fresh;
   } else {
     // The user kept typing while saving: keep their edits, take only the new ids.

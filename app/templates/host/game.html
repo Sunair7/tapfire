@@ -41,6 +41,7 @@
     <div class="h-round__meta">
       <span id="r-progress" class="tag"></span>
       <span id="r-points" class="tag"></span>
+      <span id="r-poll" class="tag tag--poll" hidden>{{ t('poll.tag') }}</span>
       <span id="r-answered" class="tag tag--strong"></span>
     </div>
     <div class="h-round__head">
@@ -66,6 +67,15 @@
     <div class="h-final__all">
       <h2 class="h-final__subtitle">{{ t('host.all_players') }}</h2>
       <ol id="final-list" class="final-list"></ol>
+    </div>
+  </section>
+
+  {# Instead of v-final when every question was a poll. #}
+  <section id="v-thanks" class="h-view h-lost" aria-labelledby="thanks-title" hidden>
+    <div class="thanks">
+      {{ shape_row('shape-row--wave') }}
+      <h1 id="thanks-title" class="thanks__title" tabindex="-1">{{ t('host.thanks_heading') }}</h1>
+      <p id="thanks-count" class="thanks__count"></p>
     </div>
   </section>
 
