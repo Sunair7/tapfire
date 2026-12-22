@@ -114,6 +114,7 @@ class Quiz(db.Model):
             "title": self.title,
             "description": self.description,
             "category": self.category,
+            "updated_at": self.updated_at.isoformat(),
             "questions": self.to_game_dict()["questions"],
         }
 

@@ -394,6 +394,7 @@
   "quiz.error.invalid": "Something here isn't valid. Reload the page and try again.",
   "quiz.error.login_required": "You've been logged out. Log in again in a new tab, then save.",
   "quiz.error.csrf": "Your session changed and the save didn't go through. Reload the page, then make your changes again.",
+  "quiz.error.conflict": "Not saved: this quiz was changed in another tab or on another device. Your edits are still here. Open the quiz in a new tab to see the newer version, then copy your changes there.",
   "quiz.error.title_length": "Use {min} to {max} characters for the title.",
   "quiz.error.description_length": "Keep the description to {max} characters or fewer.",
   "quiz.error.category_invalid": "Pick a category from the list.",

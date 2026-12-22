@@ -200,7 +200,7 @@ def test_a_new_question_never_inherits_a_deleted_ones_answers(flask_app, host_id
     with flask_app.app_context():
         body = db.session.get(Quiz, quiz_id).to_data()
     dropped = body["questions"].pop()
-    assert client.post(f"/quizzes/{quiz_id}", json=body).status_code == 200
+    body = client.post(f"/quizzes/{quiz_id}", json=body).get_json()["quiz"]
     body["questions"].append({**dropped, "id": None, "text": "Brand new?"})
     saved = client.post(f"/quizzes/{quiz_id}", json=body).get_json()["quiz"]
     assert saved["questions"][-1]["id"] > last

@@ -25,9 +25,13 @@ def own_quiz(id):
 
 
 def save(quiz, status):
-    clean, errors = validate_quiz(
-        request.get_json(silent=True), existing_ids={q.id for q in quiz.questions}
-    )
+    data = request.get_json(silent=True)
+    if quiz.id and isinstance(data, dict):
+        # Saved in another tab since this page loaded it: refuse, so neither edit is lost.
+        current = quiz.updated_at.isoformat()
+        if data.get("updated_at", current) != current:
+            return jsonify(ok=False, errors=[{"path": "", "code": "conflict"}]), 409
+    clean, errors = validate_quiz(data, existing_ids={q.id for q in quiz.questions})
     if errors:
         return jsonify(ok=False, errors=errors), 400
     quiz.apply(clean)

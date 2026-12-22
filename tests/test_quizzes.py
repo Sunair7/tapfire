@@ -275,7 +275,7 @@ def test_save_round_trip_is_stable(flask_app, client):
     """Saving the returned QuizData unchanged keeps every id (the editor relies on it)."""
     data = create(client, quiz_body(3))
     again = client.post(f"/quizzes/{data['id']}", json=data["quiz"]).get_json()
-    assert again["quiz"] == data["quiz"]
+    assert {**again["quiz"], "updated_at": None} == {**data["quiz"], "updated_at": None}
 
 
 # ---- other users' quizzes ---------------------------------------------------------------
@@ -480,3 +480,14 @@ def test_new_quiz_created_and_updated_times_match(flask_app, make_user):
         db.session.add(quiz)
         db.session.commit()
         assert quiz.created_at == quiz.updated_at
+
+
+def test_a_stale_tab_cannot_overwrite_a_newer_save(flask_app, client):
+    first = create(client, quiz_body())["quiz"]  # both tabs load this version
+    url = f"/quizzes/{first['id']}"
+    newer = client.post(url, json={**first, "title": "Tab one"}).get_json()["quiz"]
+    resp = client.post(url, json={**first, "title": "Tab two"})
+    assert resp.status_code == 409
+    assert resp.get_json() == {"ok": False, "errors": [{"path": "", "code": "conflict"}]}
+    assert db_quiz(flask_app, first["id"])[0] == newer
+    assert client.post(url, json={**newer, "title": "Tab one again"}).status_code == 200

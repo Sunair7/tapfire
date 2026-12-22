@@ -24,7 +24,7 @@ const LIMIT_OF = {
 };
 
 let uidSeq = 0;
-let state;            // {id, title, description, category, questions: [{uid, id, type, text, options, correct, time_limit, points}]}
+let state;            // {id, updated_at, title, description, category, questions: [{uid, id, type, text, options, correct, time_limit, points}]}
 let saved = '';       // payload JSON of the last saved (or loaded) quiz
 let version = 0;      // bumps on every edit, so a save response knows if the user typed meanwhile
 let errors = [];      // [{key, code}]; question keys use the uid, so errors follow a moved card
@@ -48,6 +48,7 @@ function question(q = {}) {
 function fromData(d) {
   return {
     id: d?.id ?? null,
+    updated_at: d?.updated_at,
     title: d?.title ?? '',
     description: d?.description ?? '',
     category: d?.category ?? DEFAULT_CATEGORY,
@@ -415,6 +416,7 @@ function onSaved(data, sentVersion, uids, isNew) {
     });
   }
   state.id = data.id;
+  state.updated_at = data.quiz.updated_at;
   errors = [];
   liveKeys = null;
   if (isNew) {
@@ -434,6 +436,7 @@ function failMessage(res) {
   if (!res) return t('editor.error_network');
   if (loggedOut(res)) return t('quiz.error.login_required');
   if (res.status === 404) return t('editor.error_not_found');
+  if (res.status === 409) return t('quiz.error.conflict');
   if (res.status === 403) return t('editor.error_forbidden');
   if (res.status === 429) return t('error.rate_limited');
   return t('editor.error_server');
@@ -452,7 +455,7 @@ async function save() {
   const sentVersion = version;
   const uids = state.questions.map((q) => q.uid);
   const isNew = state.id == null;
-  const body = JSON.stringify(payload());
+  const body = JSON.stringify({ ...payload(), updated_at: state.updated_at });
   let res = null;
   let data = null;
   // Two tries at most: after logging in again in another tab, the page's CSRF token is stale
