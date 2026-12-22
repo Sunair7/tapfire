@@ -2,7 +2,7 @@
 
 A live quiz game for a room full of phones. The host puts a join code on the big screen, players join from their phones, answer timed questions, and a leaderboard updates after every round.
 
-**Status:** Phase 4 of 6. Live games, accounts, a quiz editor, game history with full reports, and progression: players with an account earn XP, levels, badges and a daily streak, shown on a public profile and a monthly leaderboard. Anonymous players can keep a game's XP by signing up afterwards. Polls come in Phase 5.
+**Status:** Phase 5 of 6. Live games, accounts, a quiz editor with quiz and poll questions, game history with full reports, and progression: players with an account earn XP, levels, badges and a daily streak, shown on a public profile and a monthly leaderboard. Anonymous players can keep a game's XP by signing up afterwards. Hosts get statistics for each quiz across all its games. Deployment comes in Phase 6.
 
 Built with Flask, Flask-SocketIO, vanilla JavaScript and plain CSS. No front-end framework, no build step.
 
@@ -55,6 +55,7 @@ This works with any quiz, including your own: the bots learn each answer when it
 
 - The server owns the timer, the scoring and the correct answers. Phones never see the answer before the reveal.
 - Scoring: a correct answer earns between half and all of the question's points, depending on speed. A wrong answer earns 0.
+- A question can be a poll: no right answer, no points, live vote bars on the big screen, and results on the phones when it closes. Polls never affect XP, streaks, badges or accuracy. A game made only of polls ends with a thank-you screen instead of a podium.
 - Live game state is in memory, in one module (`app/services/game_state.py`), so the app runs as a single process.
 - When a game ends, its results are written to the database in one batch (after players see the final screen). The saved game keeps a copy of the quiz, so editing or deleting the quiz later never changes old reports. Only games hosted while logged in are saved.
 - XP: 10 to 20 per correct answer (faster is more), +5 for each answer from the 3rd in a row, +10 for taking part, and +30/+20/+10 for the top 3 when at least 3 played. It never depends on the points a host sets. Level L takes `50 x L x (L - 1)` XP in total. Hosts earn nothing in their own games, and one account can join a game only once.
@@ -71,13 +72,13 @@ app/
   models.py            database tables
   auth.py              sign up, log in, log out
   routes/game.py       home, host and player pages, QR code
-  routes/quiz.py       My quizzes and the quiz editor
+  routes/quiz.py       My quizzes, the quiz editor and quiz statistics
   routes/history.py    game history, reports, CSV export
   routes/profile.py    profiles, monthly leaderboard, XP claims
   services/
     game_state.py      live games: players, answers, standings
     scoring.py         points for one answer
-    history.py         saving games, reports, XP awards, profile stats
+    history.py         saving games, reports, XP awards, profile and quiz stats
     progression.py     XP, levels, badges, daily streaks (pure rules)
     quiz_rules.py      quiz validation for the editor
     moderation.py      nickname rules and profanity filter
