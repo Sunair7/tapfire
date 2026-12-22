@@ -293,6 +293,9 @@ def answer(data):
         raise GameError("invalid")
     round_, everyone = game.submit_answer(pid, q, choice, now())
     socketio.emit("answer_count", game.answer_count_payload(), to=host_room(game.code))
+    votes = game.poll_votes()
+    if votes and votes["q"] == q:  # live bars on the big screen; players see them at results
+        socketio.emit("poll_votes", votes, to=host_room(game.code))
     if everyone:
         # In a background task so this player's ack goes out before the results.
         socketio.start_background_task(_close, game.code, round_)

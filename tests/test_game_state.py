@@ -23,7 +23,7 @@ QUIZ = {
 }
 T0 = 100.0  # when question 0 opens in started()
 
-QUESTION_KEYS = {"q", "total", "text", "options", "time_limit_ms", "remaining_ms", "points"}
+QUESTION_KEYS = {"q", "total", "type", "text", "options", "time_limit_ms", "remaining_ms", "points"}
 RESULTS_KEYS = {"q", "total", "is_last", "correct", "counts", "answered", "eligible", "standings"}
 STANDING_KEYS = {
     "id",
@@ -37,6 +37,7 @@ STANDING_KEYS = {
     "connected",
 }
 HOST_KEYS = {
+    "votes",
     "saves_history",
     "report_url",
     "status",
@@ -373,7 +374,7 @@ def test_advance_and_end_state_machine():
     g.close_question(None, T0 + 3)
     assert g.advance(T0 + 4) == (gs.ENDED, None)
     assert g.status == gs.ENDED and g.ended_at == T0 + 4
-    assert g.final == {"total": 2, "standings": g.standings()}
+    assert g.final == {"total": 2, "standings": g.standings(), "poll_only": False}
     for action in (g.advance, g.end, g.start):
         assert err(action, T0 + 5) == "bad_state"
 
@@ -381,7 +382,7 @@ def test_advance_and_end_state_machine():
 def test_end_from_lobby():
     g = new_game()
     g.end(1.0)
-    assert g.status == gs.ENDED and g.final == {"total": 2, "standings": []}
+    assert g.status == gs.ENDED and g.final == {"total": 2, "standings": [], "poll_only": False}
 
 
 def test_end_mid_question_keeps_answers_and_stops_answers():
@@ -503,6 +504,7 @@ def test_question_payload_has_no_answer():
     assert qp == {
         "q": 0,
         "total": 2,
+        "type": "mc",
         "text": "Q0",
         "options": ["a", "b", "c", "d"],
         "time_limit_ms": 20000,
@@ -547,6 +549,7 @@ def test_host_state_in_every_status():
         "final": None,
         "saves_history": False,
         "report_url": None,
+        "votes": None,
     }
 
     g.start(T0)
@@ -764,3 +767,58 @@ def test_record_keeps_late_joiners_first_question_and_drops_kicked_players():
     assert names["Cy"]["first_q"] == 1 and names["Ana"]["first_q"] == 0
     assert rec["questions_played"] == 2
     assert ana.answers == {}
+
+
+# ---- polls (Phase 5) ----
+
+POLL_QUIZ = {
+    "title": "Mixed",
+    "questions": [
+        {"type": "poll", "text": "P0", "options": ["red", "blue", "green"], "correct": None,
+         "time_limit": 20, "points": 0},
+        {"text": "Q1", "options": ["yes", "no"], "correct": [1], "time_limit": 10, "points": 1000},
+    ],
+}  # fmt: skip
+
+
+def poll_game(names=("Ana", "Bob", "Cyd")):
+    g = gs.create_game(POLL_QUIZ, 60, 0.0)
+    players = [g.add_player(n, f"s{i}", 1.0) for i, n in enumerate(names)]
+    g.start(T0)
+    return g, players
+
+
+def test_a_poll_vote_scores_nothing_and_shows_live_counts():
+    g, (ana, bob, _) = poll_game()
+    payload = g.question_payload(T0)
+    assert payload["type"] == "poll" and payload["points"] == 0 and "correct" not in payload
+    assert g.poll_votes() == {"q": 0, "counts": [0, 0, 0]}
+    g.submit_answer(ana.pid, 0, 1, T0 + 1)
+    g.submit_answer(bob.pid, 0, 1, T0 + 2)
+    assert g.poll_votes() == {"q": 0, "counts": [0, 2, 0]}
+    assert g.host_state(T0 + 2)["votes"] == [0, 2, 0]
+    assert (ana.score, ana.answers[0].correct, ana.answers[0].points) == (0, False, 0)
+    assert err(g.submit_answer, ana.pid, 0, 2, T0 + 3) == "duplicate"
+    results = g.close_question(g.round, T0 + 4)
+    assert results["correct"] is None and results["counts"] == [0, 2, 0]
+    assert g.poll_votes() is None and g.host_state(T0 + 4)["votes"] is None
+
+
+def test_quiz_questions_never_show_live_counts():
+    g, (ana, _) = started()
+    g.submit_answer(ana.pid, 0, 0, T0 + 1)
+    assert g.poll_votes() is None and g.host_state(T0 + 1)["votes"] is None
+    assert g.question_payload(T0 + 1)["type"] == "mc"
+
+
+def test_poll_only_final():
+    g, _ = poll_game()
+    g.end(T0 + 1)  # only the poll was played
+    assert g.final["poll_only"] is True
+    g, (ana, _, _) = poll_game()
+    g.close_question(g.round, T0 + 1)
+    g.advance(T0 + 2)
+    g.submit_answer(ana.pid, 1, 1, T0 + 3)
+    g.end(T0 + 4)
+    assert g.final["poll_only"] is False
+    assert g.final["standings"][0]["score"] > 0  # Ana answered the quiz question right

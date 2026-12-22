@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from . import moderation
+from .progression import is_poll
 from .scoring import points_for
 
 GRACE_MS = 500
@@ -205,8 +206,11 @@ class Game:
                 raise GameError("late")
             limit_ms = question["time_limit"] * 1000
             time_ms = min(int((now - self.q_started) * 1000), limit_ms)
-            correct = choice in question["correct"]
-            points = points_for(question["points"], time_ms, limit_ms, correct)
+            if is_poll(question):  # a vote: never right or wrong, no points
+                correct, points = False, 0
+            else:
+                correct = choice in question["correct"]
+                points = points_for(question["points"], time_ms, limit_ms, correct)
             player.answers[self.q] = Answer(choice, correct, time_ms, points)
             player.score += points
             self.touched = now
@@ -246,7 +250,12 @@ class Game:
         self.round += 1
         self.ended_at = now
         self.touched = now
-        self.final = {"total": len(self.questions), "standings": self._standings()}
+        played = self.questions[: self.q + 1]
+        self.final = {
+            "total": len(self.questions),
+            "standings": self._standings(),
+            "poll_only": bool(played) and all(is_poll(q) for q in played),
+        }
 
     def _tally(self):
         """(answered, eligible) for the open question. Offline players who answered still count."""
@@ -281,12 +290,20 @@ class Game:
             return {
                 "q": self.q,
                 "total": len(self.questions),
+                "type": question.get("type", "mc"),
                 "text": question["text"],
                 "options": list(question["options"]),
                 "time_limit_ms": question["time_limit"] * 1000,
                 "remaining_ms": max(0, int((self.deadline - now) * 1000)),
-                "points": question["points"],
+                "points": 0 if is_poll(question) else question["points"],
             }
+
+    def poll_votes(self):
+        """{"q", "counts"} while a poll is open (live bars for the host), else None."""
+        with self.lock:
+            if self.status != QUESTION or not is_poll(self.questions[self.q]):
+                return None
+            return {"q": self.q, "counts": self._counts()}
 
     def answer_count_payload(self):
         with self.lock:
@@ -327,19 +344,23 @@ class Game:
             )
         return rows
 
-    def _results_payload(self):
-        question = self.questions[self.q]
-        counts = [0] * len(question["options"])
+    def _counts(self):
+        counts = [0] * len(self.questions[self.q]["options"])
         for p in self.players.values():
             answer = p.answers.get(self.q)
             if answer:
                 counts[answer.choice] += 1
+        return counts
+
+    def _results_payload(self):
+        question = self.questions[self.q]
+        counts = self._counts()
         answered, eligible = self._tally()
         return {
             "q": self.q,
             "total": len(self.questions),
             "is_last": self.q == len(self.questions) - 1,
-            "correct": list(question["correct"]),
+            "correct": None if is_poll(question) else list(question["correct"]),
             "counts": counts,
             "answered": answered,
             "eligible": eligible,
@@ -349,6 +370,7 @@ class Game:
     def host_state(self, now):
         with self.lock:
             open_ = self.status == QUESTION
+            votes = self.poll_votes()
             return {
                 "status": self.status,
                 "code": self.code,
@@ -361,6 +383,7 @@ class Game:
                 if self.status in (QUESTION, RESULTS)
                 else None,
                 "answer_count": self.answer_count_payload() if open_ else None,
+                "votes": votes and votes["counts"],  # live poll bars for a reconnecting host
                 "results": self.last_results if self.status == RESULTS else None,
                 "final": self.final if self.status == ENDED else None,
                 "saves_history": self.host_user_id is not None,

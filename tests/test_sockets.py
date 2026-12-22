@@ -23,8 +23,9 @@ from app.services import rate_limit as rl
 ROOT = Path(__file__).resolve().parents[1]
 REAL_TIMER = sockets._timer
 
-QUESTION_KEYS = {"q", "total", "text", "options", "time_limit_ms", "remaining_ms", "points"}
+QUESTION_KEYS = {"q", "total", "type", "text", "options", "time_limit_ms", "remaining_ms", "points"}
 HOST_STATE_KEYS = {
+    "votes",
     "saves_history",
     "report_url",
     "status",
@@ -156,6 +157,7 @@ def test_host_join_returns_host_state(flask_app, http):
         "final": None,
         "saves_history": False,  # this test hosts while logged out
         "report_url": None,
+        "votes": None,
     }
     # The host page sends host_join again on every reconnect.
     assert sock.emit("host_join", {"code": code}, callback=True)["ok"] is True
@@ -245,6 +247,7 @@ def test_full_game_with_three_players(host, players, clock, timers):
         expected_q = {
             "q": k,
             "total": 5,
+            "type": "mc",
             "text": question["text"],
             "options": question["options"],
             "time_limit_ms": question["time_limit"] * 1000,
@@ -315,7 +318,7 @@ def test_full_game_with_three_players(host, players, clock, timers):
         ("Cyd", 1250, 3, 2),
     ]
     for p in players:
-        assert inbox(p)["game_over"] == [{"total": 5, "standings": final}]
+        assert inbox(p)["game_over"] == [{"total": 5, "standings": final, "poll_only": False}]
     assert host.emit("next", {}, callback=True) == {"ok": False, "error": "bad_state"}
 
 

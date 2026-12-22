@@ -107,8 +107,11 @@ class Bot:
             self.fail(f"results q{q} report the wrong correct answer")
         if q in self.sent:
             choice, elapsed_ms, points, limit_ms = self.sent[q]
-            correct = choice in payload["correct"]
-            self.expected[q] = (points_for(points, elapsed_ms, limit_ms, correct), correct)
+            if payload["correct"] is None:  # a poll: a vote scores nothing
+                self.expected[q] = (0, False)
+            else:
+                correct = choice in payload["correct"]
+                self.expected[q] = (points_for(points, elapsed_ms, limit_ms, correct), correct)
 
     def on_game_over(self, payload):
         self.final = next((s for s in payload["standings"] if s["id"] == self.player_id), None)
