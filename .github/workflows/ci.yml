@@ -1,0 +1,44 @@
+name: CI
+on: push
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: tapfire
+          POSTGRES_PASSWORD: tapfire
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check . && ruff format --check .
+      - name: Tests on SQLite
+        run: pytest -q
+      - name: Tests on PostgreSQL
+        env:
+          PGPASSWORD: tapfire
+          TEST_DATABASE_URL: postgresql://tapfire:tapfire@localhost:5432/tests
+        run: createdb -h localhost -U tapfire tests && pytest -q
+      - name: A 40-bot game on gunicorn and PostgreSQL
+        env:
+          DATABASE_URL: postgresql://tapfire:tapfire@localhost:5432/tapfire
+          # Render's defaults: gunicorn.conf.py must still end up with one worker.
+          WEB_CONCURRENCY: "2"
+          GUNICORN_CMD_ARGS: --preload --bind=0.0.0.0:10000
+        run: |
+          flask --app run db upgrade
+          gunicorn run:app &
+          curl -sS --retry 20 --retry-delay 1 --retry-connrefused http://localhost:10000/healthz
+          python scripts/simulate_players.py --url http://localhost:10000 --bots 40
