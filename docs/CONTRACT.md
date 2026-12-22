@@ -72,7 +72,7 @@ The server identifies the sender by socket, never by an id in the payload. Host 
 | `results` | `game:<code>` | `ResultsPayload` |
 | `game_over` | `game:<code>` | `GameOverPayload` |
 | `kicked` | that player's socket | `{}`. The server then disconnects it; the token stops working |
-| `game_saved` | `host:<code>` | `{"report_url": "/history/12"}`. Sent after `game_over` once the results are in the database (Phase 3). Never sent for games that are not saved |
+| `game_saved` | `host:<code>` | `{"report_url": "/history/12"}`. Sent after `game_over` once the results are in the database (Phase 3). Never sent for games hosted while logged out. `{"report_url": null}` means the save failed: the host page says so |
 | `poll_votes` | `host:<code>` | `{"q": 2, "counts": [3, 5, 0, 1]}`. Phase 5: sent after each vote on an open **poll** question (and when the player list changes), so the big screen shows live bars. Never sent for quiz questions |
 | `progress` | that player's socket | Phase 4, see section 10 |
 
@@ -130,7 +130,7 @@ A successful `rejoin` disconnects any older socket of the same player (another t
 | `invalid` | Malformed payload: not an object, `code` not 6 digits, `q` or `choice` not an integer, `player_id` not a string, or a socket that is already in a game sending `join` |
 | `rate_limited` | Too many events |
 | `game_not_found` | No live game with that code |
-| `game_full` | Lobby at `MAX_PLAYERS` |
+| `game_full` | Game at `MAX_PLAYERS`. In the lobby, a new player first takes the seat of someone who left; after the start, seats hold scores and stay |
 | `game_over` | Joining an ended game |
 | `nickname_invalid` | Fails length or character rules |
 | `nickname_taken` | Same nickname already in this game (case-insensitive) |
@@ -149,7 +149,7 @@ A successful `rejoin` disconnects any older socket of the same player (another t
 
 ### Client rules
 
-- The player page stores `{code, token, player_id, nickname}` in `localStorage` key `tapfire.player`. On page load, and on every socket reconnect, it sends `rejoin` if a stored entry matches. On an error ack it clears the entry and shows the join form.
+- The player page stores `{code, token, player_id, nickname}` in `localStorage` key `tapfire.player`. On page load, and on every socket reconnect, it sends `rejoin` if a stored entry matches. On `token_invalid` or `game_not_found` it clears the entry and shows the join form. On any other error it keeps the entry and retries, since the seat may still be there.
 - The host page sends `host_join` on every socket `connect` (first connect and reconnects) and rebuilds its screen from `HostState`.
 - Drop any ack or event whose `q` is lower than the question already shown. Acks can arrive after `results`.
 - The timer is display only: local deadline = `performance.now() + remaining_ms`. The server decides when a question closes.
@@ -166,7 +166,7 @@ A successful `rejoin` disconnects any older socket of the same player (another t
 | Grace | Answers accepted until deadline + 500 ms. The question closes then, or as soon as every eligible connected player has answered, or when the host sends `reveal` |
 | Ranking | Score descending, then total ms of correct answers ascending, then join order. Equal score and ms share a rank |
 | Late join | Allowed until the game ends. A late player can answer from the next question on |
-| Rate limits | `join`: 5/min per socket. Failed code lookups through `join`, `rejoin` or `host_join`: 20/min per IP. Any event: 5/s per socket. `POST /host`: 10/min per IP |
+| Rate limits | `join`: 5/min per socket. Failed code lookups through `join`, `rejoin` or `host_join`: 60/min per IP (a full room shares one); a valid player or host token is never blocked by it. Any event: 5/s per socket. `POST /host`: 10/min per IP |
 | Cleanup | A game is purged 30 min after it ends, or after 2 h without activity. Checked whenever a game is created |
 
 Answer option index to shape and colour, fixed everywhere: `0` triangle, `1` circle, `2` square, `3` diamond.
@@ -527,7 +527,7 @@ New error code: `already_joined` (a join from an account that is already a playe
 | `GET /u/<username>` (case-insensitive, public, 404 if unknown) | `profile/show.html` | `user`, `level` (LevelInfo), `streak` (current_streak), `stats` (profile_stats), `badges` (list of `{code, earned_at or null}` in BADGES order), `is_me` |
 | `GET /profile` (login required) | none | Redirect to the user's `/u/<username>` |
 | `GET /leaderboard` (public) | `profile/leaderboard.html` | `rows` (monthly_leaderboard for the current UTC month), `month` (date of the 1st), `me` (`{rank, xp}` for the logged-in user if they are not in `rows`, else null) |
-| `POST /claim` (CSRF, 30 per minute) | none | Body `token`. Logged in: claims now, flashes, redirects to `/profile`. Logged out: keeps the token in the session (`claim`), redirects to `/signup`. Signup and login, on success, claim a pending token and flash the result |
+| `POST /claim` (CSRF, 120 per minute per IP) | none | Body `token`. Logged in: claims now, flashes, redirects to `/profile#claimed`. Logged out: keeps the token in the session (`claim`), redirects to `/signup#claimed`. The hash tells the browser to forget its copy. Signup and login, on success, claim a pending token and flash the result |
 
 The signup page shows `auth.claim_pending` with the XP when a pending claim is valid (context `claim_xp`, else null).
 
@@ -538,7 +538,7 @@ The site header shows the logged-in user's level (`Lv 6`) linking to `/profile`,
 - `reason` null: XP earned, a bar filling from `before` to `after` (wrapping through each level-up), a level-up moment with the new title, then one popup per new badge, then the daily streak.
 - `reason` "anonymous": "You earned N XP. Sign up to keep it." with a button that POSTs `token` (the rejoin token the page already stores) and `csrf_token` to `/claim`. With no `progress` (game not saved) a logged-out player sees "Sign up to earn XP and badges" linking to `/signup`.
 - "own_game": "You hosted this game, so it doesn't count for XP." "not_saved": "This game wasn't saved, so it doesn't count for XP."
-- A claimable token is also kept in `localStorage` (`tapfire.claim`, 24 hours), so a reload doesn't lose it: the join screen offers "Keep my XP" until it is used or expires. Logging out clears a pending claim from the session.
+- A claimable token is also kept in `localStorage` (`tapfire.claim`, 24 hours), so a reload doesn't lose it: the join screen offers "Keep my XP" until the server has it (`#claimed`) or it expires, so a failed request can be retried. Logging out clears a pending claim from the session.
 - Reduced motion: no fill animation or popups; show the final values and badges as a list.
 
 ### Strings the backend uses
@@ -630,4 +630,8 @@ My quizzes links each played quiz to its stats page.
 - **Security headers** (Flask-Talisman, `app/__init__.py`) on every page, in every environment: a Content-Security-Policy, `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff` and `Referrer-Policy`. In production also an HTTPS redirect, HSTS and secure cookies.
 - **CSP consequences for templates and JS:** no inline `<script>`, no `<style>`, no `style="..."` and no `on...=` attributes. JSON data blocks (`type="application/json"`) and `element.style.setProperty()` are fine. A new CDN file needs its exact URL folder in `CSP`.
 - **Edit conflicts:** `QuizData.updated_at` guards a quiz open in two tabs (section 8, `conflict`). The editor keeps the unsaved edits on the page and explains what to do.
+- **Two saves at the same moment:** the save claims the quiz row with `UPDATE ... WHERE updated_at = <the version it read>`, so exactly one wins and the other gets `conflict`.
+- **Size limits:** a socket message over 16 KB closes the connection while it is still arriving. A nickname over 64 raw characters is `nickname_invalid` before any Unicode work. `<int:id>` in a URL takes up to 9 digits, else 404.
+- **Production key:** the app refuses to start in production with a `SECRET_KEY` under 32 characters, which covers the placeholders in `config.py` and `.env.example`.
+- **Account forms** read form fields only, never JSON.
 - **Hosting branch:** ProxyFix, refusing SQLite in production, host files and the deploy guide.

@@ -137,5 +137,7 @@ config.py, run.py
 - **Password reset by email.** Today a forgotten password means a new account.
 - **A daily XP cap.** Someone with several accounts could farm XP.
 - **Faster quiz statistics.** They read every saved game of a quiz, which is fine for hundreds of games but not for many thousands.
+- **A lock for the lobby.** Seats of players who leave are given away, but a script that stays connected could still fill a lobby.
+- **Nicknames in more scripts.** Names that need combining marks, such as Hindi vowel signs, are refused today.
 - **More question types and public quizzes.** Multi-select, short text and images, plus sharing with a report button.
 - **Wider testing.** The screens were checked at phone, laptop and projector sizes in Chromium. Real phones, Safari and a screen reader still need a pass.
