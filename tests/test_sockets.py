@@ -637,3 +637,30 @@ def test_second_create_app_still_has_socket_handlers():
     )
     expected = "ACK {'ok': False, 'error': 'invalid'}"  # any ack proves the handler exists
     assert expected in out.stdout, out.stdout + out.stderr[-800:]
+
+
+# ---- polls (Phase 5) ----
+
+
+def test_poll_votes_reach_only_the_host_until_the_results(host, players, monkeypatch):
+    game = gs.get_game(host.code)
+    poll = {**DEMO_QUIZ["questions"][0], "type": "poll", "correct": None, "points": 0}
+    monkeypatch.setattr(game, "questions", [poll, DEMO_QUIZ["questions"][1]])
+    ana, bob, cyd = players
+    assert host.emit("start", {"code": host.code}, callback=True)["ok"] is True
+    assert inbox(host)["question"][0]["type"] == "poll"
+    for c in players:
+        assert "correct" not in inbox(c)["question"][0]
+
+    assert ana.emit("answer", {"q": 0, "choice": 1}, callback=True) == {"ok": True}
+    n = len(poll["options"])
+    votes = [1 if i == 1 else 0 for i in range(n)]
+    assert inbox(host)["poll_votes"] == [{"q": 0, "counts": votes}]
+    assert all("poll_votes" not in inbox(c) for c in players)
+    state = host.emit("host_join", {"code": host.code}, callback=True)
+    assert state["state"]["votes"] == votes
+
+    assert host.emit("reveal", {"code": host.code}, callback=True)["ok"] is True
+    results = inbox(bob)["results"][0]
+    assert results["correct"] is None and results["counts"] == votes
+    assert {s["score"] for s in results["standings"]} == {0}

@@ -62,7 +62,7 @@ sequenceDiagram
     Note over S: timer = deadline + 500 ms grace
     P->>S: answer {q, choice}
     S-->>P: ack {ok} (no correctness)
-    S-->>H: answer_count
+    S-->>H: answer_count (and poll_votes on a poll: live bars, host only)
     Note over S: closes at the deadline,<br/>when everyone answered, or on reveal
     S-->>P: results {correct, counts, standings}
     S-->>H: results
