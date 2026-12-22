@@ -4,7 +4,7 @@ import csv
 import io
 from datetime import UTC
 
-from flask import Blueprint, Response, flash, redirect, render_template, url_for
+from flask import Blueprint, Response, flash, redirect, render_template, request, url_for
 from flask_login import current_user
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -41,7 +41,8 @@ def list_games():
         .order_by(GameSession.ended_at.desc(), GameSession.id.desc())
         .options(selectinload(GameSession.winners))
     )
-    page = db.paginate(query, per_page=PER_PAGE, error_out=False)
+    number = min(request.args.get("page", 1, type=int), 10**6)  # more overflows the database
+    page = db.paginate(query, page=number, per_page=PER_PAGE, error_out=False)
     if page.page > 1 and not page.items:  # past the last page: show the last one
         page = db.paginate(query, page=page.pages or 1, per_page=PER_PAGE, error_out=False)
     return render_template("history/list.html", page=page)

@@ -6,6 +6,7 @@ Error messages go through t() when a form is validated, never at import.
 import re
 
 from email_validator import EmailNotValidError, validate_email
+from flask import request
 from flask_wtf import FlaskForm
 from sqlalchemy import func, or_, select
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -22,10 +23,19 @@ DUMMY_HASH = generate_password_hash("tapfire-no-such-user", method="scrypt")
 
 
 def strip(value):
-    return value.strip() if isinstance(value, str) else value
+    # PostgreSQL refuses a NUL character, even in a search.
+    return value.replace("\0", "").strip() if value else value
 
 
-class SignupForm(FlaskForm):
+class AccountForm(FlaskForm):
+    class Meta(FlaskForm.Meta):
+        def wrap_formdata(self, form, formdata):
+            """Read form fields only. Flask-WTF would also take JSON, where a field can be a
+            number or a list."""
+            return request.form or None
+
+
+class SignupForm(AccountForm):
     username = StringField(filters=[strip])
     email = StringField(filters=[strip])
     password = PasswordField()
@@ -57,7 +67,7 @@ class SignupForm(FlaskForm):
             raise ValidationError(t("auth.error.password_same"))
 
 
-class LoginForm(FlaskForm):
+class LoginForm(AccountForm):
     login = StringField(filters=[strip])  # username or email
     password = PasswordField()
     remember = BooleanField()

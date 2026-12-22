@@ -1,7 +1,9 @@
 """Application factory: wires extensions, database, pages, Socket.IO handlers and error pages."""
 
 import os
+from functools import partial
 
+from engineio.async_drivers._websocket_wsgi import SimpleWebSocketWSGI
 from flask import Flask, flash, jsonify, redirect, render_template, request, url_for
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
@@ -12,8 +14,9 @@ from flask_sqlalchemy import SQLAlchemy
 from flask_talisman import Talisman
 from flask_wtf.csrf import CSRFError, CSRFProtect, generate_csrf
 from sqlalchemy import MetaData
+from werkzeug.routing import IntegerConverter
 
-from config import CONFIGS, DEV_SECRET
+from config import CONFIGS
 
 socketio = SocketIO()
 csrf = CSRFProtect()
@@ -55,6 +58,15 @@ CSP = {
     "frame-ancestors": "'self'",
 }
 
+MAX_SOCKET_MESSAGE = 16 * 1024  # bytes; the largest real event is far below 1 KB
+
+
+class IdConverter(IntegerConverter):
+    """<int:id> in URLs. Longer numbers don't fit a database integer: 404, not a crash."""
+
+    regex = r"\d{1,9}"
+
+
 ERROR_KEYS = {
     400: "error.server_page",
     403: "error.forbidden_page",
@@ -69,8 +81,10 @@ def create_app(env=None):
     env = env or os.environ.get("APP_ENV", "development")
     app = Flask(__name__)
     app.config.from_object(CONFIGS[env])
-    if env == "production" and app.config["SECRET_KEY"] == DEV_SECRET:
-        raise RuntimeError("Set SECRET_KEY before running in production.")
+    if env == "production" and len(app.config["SECRET_KEY"]) < 32:
+        # Also refuses the placeholders in config.py and .env.example.
+        raise RuntimeError("Set SECRET_KEY to 32 or more random characters in production.")
+    app.url_map.converters["int"] = IdConverter
 
     secure = app.config["SESSION_COOKIE_SECURE"]  # production: HTTPS only
     Talisman(
@@ -85,7 +99,13 @@ def create_app(env=None):
     csrf.init_app(app)
     limiter.init_app(app)
     # Threading mode: pure Python, no monkey-patching. One process only (see README).
-    socketio.init_app(app, async_mode="threading")
+    socketio.init_app(app, async_mode="threading", max_http_buffer_size=MAX_SOCKET_MESSAGE)
+    if socketio.server:
+        # Engine.IO checks that size only once a whole WebSocket message is in memory, and a
+        # small compressed message can unpack to a gigabyte. This limit works while receiving.
+        socketio.server.eio._async["websocket"] = partial(
+            SimpleWebSocketWSGI, max_message_size=MAX_SOCKET_MESSAGE
+        )
 
     from . import models  # noqa: F401  (registers the tables and the user_loader)
 

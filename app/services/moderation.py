@@ -17,7 +17,8 @@ SEPARATORS_RE = re.compile(r"[\d_\-]")
 
 def normalize_nickname(raw):
     """Return the cleaned nickname, or None if it breaks the rules."""
-    if not isinstance(raw, str):
+    # Checked before normalizing, which is very slow on long text built to be slow.
+    if not isinstance(raw, str) or len(raw) > 64:
         return None
     name = " ".join(unicodedata.normalize("NFKC", raw).split())
     if INVISIBLE_RE.search(name) or not NICKNAME_RE.fullmatch(name):

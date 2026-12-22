@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 import pytest
+from conftest import log_in
 
 import config
 from app import create_app, socketio
@@ -22,7 +23,7 @@ def test_every_page_sends_the_security_headers(http):
 
 
 def test_production_forces_https_and_secure_cookies(monkeypatch):
-    monkeypatch.setattr(config.ProductionConfig, "SECRET_KEY", "a-real-secret")
+    monkeypatch.setattr(config.ProductionConfig, "SECRET_KEY", "a-real-secret" * 3)
     monkeypatch.setattr(config.ProductionConfig, "SQLALCHEMY_DATABASE_URI", "sqlite://")
     monkeypatch.setattr(config.ProductionConfig, "RATELIMIT_ENABLED", False)  # a shared global
     monkeypatch.setattr(socketio, "init_app", lambda *a, **k: None)
@@ -46,3 +47,39 @@ def test_templates_have_nothing_the_csp_would_block(path):
 def test_an_oversized_body_gets_the_styled_error_page(http):
     resp = http.post("/login", data={"login": "x" * 300_000})
     assert resp.status_code == 413 and b"Tapfire" in resp.data
+
+
+@pytest.mark.parametrize("key", [config.DEV_SECRET, "change-me", "short"])
+def test_production_refuses_a_weak_secret_key(monkeypatch, key):
+    monkeypatch.setattr(config.ProductionConfig, "SECRET_KEY", key)
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        create_app("production")
+
+
+def test_the_example_env_file_has_a_key_that_production_refuses():
+    text = (TEMPLATES.parents[1] / ".env.example").read_text(encoding="utf-8")
+    assert len(re.search(r"^SECRET_KEY=(.*)$", text, re.M)[1]) < 32
+
+
+@pytest.mark.parametrize("path", ["/quizzes/{}/edit", "/quizzes/{}/stats", "/history/{}"])
+def test_an_id_too_long_for_the_database_is_404(http, make_user, path):
+    client = log_in(http, make_user("ana"))
+    assert client.get(path.format("9" * 25)).status_code == 404
+
+
+def test_a_page_number_too_long_for_the_database_shows_a_page(http, make_user):
+    client = log_in(http, make_user("ana"))
+    for page in ("9" * 25, "-1", "0", "x"):
+        assert client.get(f"/history?page={page}").status_code == 200
+
+
+@pytest.mark.parametrize("body", [{"login": 5, "password": 7}, {"login": ["a"]}, ["a"], 3])
+def test_login_and_signup_ignore_json(http, clean_db, body):
+    for path in ("/login", "/signup"):
+        assert http.post(path, json=body).status_code == 200
+
+
+def test_nul_characters_never_reach_the_database(http, make_user):
+    make_user("ana")
+    assert http.get("/u/ana%00").status_code == 404
+    assert http.post("/login", data={"login": "\0ana", "password": "x\0"}).status_code == 200
