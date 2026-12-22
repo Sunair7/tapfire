@@ -154,7 +154,11 @@ def create_game(url):
     if not match:
         raise RuntimeError("no csrf_token field on the home page")
     resp = http.post(
-        url + "/host", data={"csrf_token": match.group(1)}, allow_redirects=False, timeout=10
+        url + "/host",
+        data={"csrf_token": match.group(1)},
+        headers={"Referer": url + "/"},  # the CSRF check wants it over HTTPS
+        allow_redirects=False,
+        timeout=10,
     )
     code = resp.headers.get("Location", "").rstrip("/").rsplit("/", 1)[-1]
     if resp.status_code != 302 or not code.isdigit():
