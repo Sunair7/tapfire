@@ -101,7 +101,10 @@ def host_screen(code):
         join_url=join_url,
         join_url_display=join_url.split("://", 1)[1].split("?", 1)[0],
         # segno output is generated from our own URL, so it is safe markup.
-        qr_svg=Markup(qr.svg_inline(scale=8, border=2, dark="#0D0E17", light="#FFFFFF")),
+        # omitsize: a viewBox instead of a fixed size, or CSS would crop the code, not scale it.
+        qr_svg=Markup(
+            qr.svg_inline(scale=8, border=2, dark="#0D0E17", light="#FFFFFF", omitsize=True)
+        ),
         quiz_title=game.quiz["title"],
         total_questions=len(game.questions),
         max_players=game.max_players,

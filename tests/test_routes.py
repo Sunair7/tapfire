@@ -61,7 +61,8 @@ def test_host_screen_for_creator(flask_app, http, rendered, monkeypatch):
     assert ctx["code"] == code
     assert ctx["join_url"] == f"https://quiz.example/play?code={code}"
     assert ctx["join_url_display"] == "quiz.example/play"
-    assert str(ctx["qr_svg"]).startswith("<svg")
+    svg_tag = str(ctx["qr_svg"]).split(">", 1)[0]
+    assert svg_tag.startswith("<svg") and "viewBox=" in svg_tag and "width=" not in svg_tag
     assert (ctx["quiz_title"], ctx["total_questions"], ctx["max_players"]) == (
         DEMO_QUIZ["title"],
         5,
