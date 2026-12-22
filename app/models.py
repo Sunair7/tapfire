@@ -68,6 +68,7 @@ def load_user(user_id):
 
 class Quiz(db.Model):
     __tablename__ = "quizzes"
+    __table_args__ = {"sqlite_autoincrement": True}  # see Question
 
     id = db.Column(db.Integer, primary_key=True)
     owner_id = db.Column(
@@ -140,6 +141,8 @@ class Quiz(db.Model):
 
 class Question(db.Model):
     __tablename__ = "questions"
+    # Saved games keep question ids: a deleted id must never come back as another question.
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id = db.Column(db.Integer, primary_key=True)
     quiz_id = db.Column(

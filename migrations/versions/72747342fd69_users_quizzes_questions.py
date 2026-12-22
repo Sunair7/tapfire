@@ -50,6 +50,7 @@ def upgrade():
             ["owner_id"], ["users.id"], name=op.f("fk_quizzes_owner_id_users"), ondelete="CASCADE"
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_quizzes")),
+        sqlite_autoincrement=True,  # never reuse the id of a deleted quiz or question
     )
     with op.batch_alter_table("quizzes", schema=None) as batch_op:
         batch_op.create_index(batch_op.f("ix_quizzes_owner_id"), ["owner_id"], unique=False)
@@ -73,6 +74,7 @@ def upgrade():
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_questions")),
+        sqlite_autoincrement=True,
     )
     with op.batch_alter_table("questions", schema=None) as batch_op:
         batch_op.create_index(batch_op.f("ix_questions_quiz_id"), ["quiz_id"], unique=False)

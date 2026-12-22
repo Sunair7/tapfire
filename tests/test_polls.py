@@ -169,6 +169,20 @@ def test_quiz_stats_after_the_poll_options_were_edited(flask_app, host_id, mixed
     assert stats_of(flask_app, quiz_id)["questions"][0]["votes"] == [0, 0, 1]
 
 
+def test_quiz_stats_leaves_out_answers_from_before_a_type_switch(flask_app, host_id, mixed, client):
+    quiz_id, (_, one, _) = mixed
+    play(flask_app, host_id, quiz_id, player("Ana", 1, answer(1, 0, 1000, 975), answer(2, 1, 1000)))
+    with flask_app.app_context():
+        body = db.session.get(Quiz, quiz_id).to_data()
+    body["questions"][1]["type"] = "poll"
+    assert client.post(f"/quizzes/{quiz_id}", json=body).status_code == 200
+    play(flask_app, host_id, quiz_id, player("Bob", 1, vote(1, 1)))
+    stats = stats_of(flask_app, quiz_id)
+    switched = stats["questions"][1]
+    assert (switched["id"], switched["answers"], switched["votes"]) == (one, 1, [0, 1])
+    assert stats["accuracy"] == 33  # Ana 1 of 2 as played then, Bob 0 of 1
+
+
 def test_stats_page_is_for_the_owner_only(flask_app, host_id, mixed, client, make_user):
     quiz_id, _ = mixed
     url = f"/quizzes/{quiz_id}/stats"
@@ -178,3 +192,17 @@ def test_stats_page_is_for_the_owner_only(flask_app, host_id, mixed, client, mak
     other = log_in(flask_app.test_client(), make_user("otto"))
     assert other.get(url).status_code == 404
     assert flask_app.test_client().get(url).status_code == 302
+
+
+def test_a_new_question_never_inherits_a_deleted_ones_answers(flask_app, host_id, mixed, client):
+    quiz_id, (_, _, last) = mixed
+    play(flask_app, host_id, quiz_id, player("Ana", 1, answer(2, 1, 1000)))
+    with flask_app.app_context():
+        body = db.session.get(Quiz, quiz_id).to_data()
+    dropped = body["questions"].pop()
+    assert client.post(f"/quizzes/{quiz_id}", json=body).status_code == 200
+    body["questions"].append({**dropped, "id": None, "text": "Brand new?"})
+    saved = client.post(f"/quizzes/{quiz_id}", json=body).get_json()["quiz"]
+    assert saved["questions"][-1]["id"] > last
+    stats = stats_of(flask_app, quiz_id)
+    assert (stats["questions"][-1]["answers"], stats["questions"][-1]["correct_pct"]) == (0, None)

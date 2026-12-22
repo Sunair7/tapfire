@@ -192,3 +192,10 @@ def test_upgrade_counts_every_question_of_old_games_as_answerable(migrated_app):
     flask_migrate.upgrade(directory=MIGRATIONS)
     rows = db.session.execute(text("SELECT answerable FROM participants ORDER BY id")).all()
     assert [r[0] for r in rows] == [5, 2]
+
+
+def test_deleted_quiz_and_question_ids_are_never_reused(migrated_app):
+    rows = db.session.execute(
+        text("SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE '%AUTOINCREMENT%'")
+    )
+    assert {r[0] for r in rows} == {"quizzes", "questions"}
