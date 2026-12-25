@@ -4,7 +4,7 @@ A live quiz game for a room full of phones. The host puts a join code on the big
 
 ![A full game: the big screen on the left, one player's phone on the right](docs/img/gameplay.gif)
 
-**Status:** everything runs locally. Public hosting is the next step, on its own branch.
+**Status:** everything runs locally.
 
 ## Features
 
