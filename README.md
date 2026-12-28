@@ -36,7 +36,7 @@ On a phone:
 | Part | Choice |
 | --- | --- |
 | Server | Python, Flask, Flask-SocketIO in threading mode |
-| Data | SQLAlchemy and Flask-Migrate; SQLite in development, PostgreSQL planned for production |
+| Data | SQLite with SQLAlchemy and Flask-Migrate |
 | Accounts and safety | Flask-Login, Flask-WTF, Flask-Limiter, Flask-Talisman |
 | Pages | Jinja2, plain CSS, vanilla JavaScript modules. No front-end framework, no build step |
 | Browser libraries | Socket.IO client, canvas-confetti, ZzFX for generated sounds |
@@ -44,9 +44,11 @@ On a phone:
 
 ## Run it locally (Windows PowerShell)
 
-Needs Python 3.12 or 3.13.
+Needs Git and Python 3.12 or 3.13.
 
 ```powershell
+git clone https://github.com/Sunair7/tapfire.git
+cd tapfire
 py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
